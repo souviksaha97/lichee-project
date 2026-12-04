@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14161a">
+<title>Screen sync</title>
+<link rel="icon" href="/icon-192.png">
+<style>
+  :root { --bg: #14161a; --card: #1e2127; --line: #2c3038; --text: #e8eaed; --muted: #8b919c; --accent: #f5b14c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 560px; margin: 0 auto; padding: 24px 16px 40px; }
+  a { color: var(--muted); }
+  h1 { font-size: 26px; margin: 0 0 4px; font-weight: 650; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-top: 16px; }
+  button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #1b1300; border-color: transparent; font-weight: 600; width: 100%; font-size: 17px; }
+  button.stop { background: #5a2a2a; border-color: #7a3a3a; width: 100%; font-size: 17px; }
+  .bulbs { display: flex; gap: 12px; margin-top: 14px; }
+  .bulb { flex: 1; text-align: center; font-size: 13px; color: var(--muted); }
+  .sw { height: 64px; border-radius: 14px; background: #2a2d33; margin-bottom: 6px; transition: background .15s, box-shadow .15s; }
+  video { width: 100%; border-radius: 10px; margin-top: 14px; background: #000; display: none; }
+  .opt { display: grid; gap: 8px; margin-top: 4px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .chips .lbl { font-size: 13px; color: var(--muted); width: 92px; }
+  .chips button { padding: 6px 12px; font-size: 14px; border-radius: 20px; }
+  .chips button.active { background: var(--line); border-color: var(--muted); }
+  #status { margin-top: 10px; font-size: 14px; color: var(--muted); min-height: 21px; }
+  #status.err { color: #ff8a80; }
+  #dbg { display: none; margin-top: 14px; font: 12px/1.55 ui-monospace, Menlo, Consolas, monospace; color: #c9ccd2;
+         background: #111316; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <a href="/">← Lights</a>
+  <h1 style="margin-top:10px">Screen sync</h1>
+  <div class="muted">The bulbs take the colours of your screen. Keep this tab open: it can be in the background. Everything is worked out in this browser; only the colours go to the board.</div>
+
+  <div class="card">
+    <button class="primary" id="go">Start: choose a screen</button>
+    <div id="status"></div>
+    <div class="bulbs" id="bulbs"></div>
+    <video id="v" muted playsinline></video>
+    <div id="dbg"></div>
+  </div>
+
+  <div class="card opt">
+    <div class="chips" data-k="layout"><span class="lbl">Bulbs show</span><button data-v="split" class="active">Left / right</button><button data-v="same">Whole screen</button></div>
+    <div class="chips" data-k="speed"><span class="lbl">Reacts</span><button data-v="0.12">Calmly</button><button data-v="0.3" class="active">Normal</button><button data-v="0.65">Fast</button></div>
+    <div class="chips" data-k="bright"><span class="lbl">Brightness</span><button data-v="follow" class="active">Follows screen</button><button data-v="fixed">Steady</button></div>
+    <div class="chips" data-k="debug"><span class="lbl">Debug</span><button data-v="off" class="active">Off</button><button data-v="on">On</button></div>
+    <div class="chips" data-k="preview"><span class="lbl">Preview</span><button data-v="off" class="active">Off</button><button data-v="on">On</button></div>
+  </div>
+</main>
+<script>
+const W = 64, H = 36;
+const opt = { layout: "split", speed: 0.3, bright: "follow", preview: "off", debug: new URLSearchParams(location.search).has("debug") ? "on" : "off" };
+const SEND_EVERY = 300; // ms: the bulbs take ~0.35 s per change, faster only loads the board
+document.querySelectorAll(".chips").forEach(g => g.addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  g.querySelectorAll("button").forEach(x => x.classList.toggle("active", x === b));
+  const v = b.dataset.v; opt[g.dataset.k] = isNaN(+v) ? v : +v;
+  localStorage.setItem("screen-opt", JSON.stringify(opt));
+  document.getElementById("v").style.display = opt.preview === "on" && stream ? "block" : "none";
+  document.getElementById("dbg").style.display = opt.debug === "on" ? "block" : "none";
+  if (g.dataset.k === "speed") dbgReset();
+}));
+try { Object.assign(opt, JSON.parse(localStorage.getItem("screen-opt") || "{}")); } catch (e) {}
+document.querySelectorAll(".chips").forEach(g => g.querySelectorAll("button").forEach(b => b.classList.toggle("active", String(opt[g.dataset.k]) === b.dataset.v)));
+
+let names = ["Bulb 1", "Bulb 2"];
+fetch("/api/state").then(r => r.json()).then(s => { names = s.bulbs.filter(b => b.kind === "bulb").map(b => b.name); drawBulbs(); }).catch(() => {});
+function drawBulbs() {
+  document.getElementById("bulbs").innerHTML = names.map((n, i) => `<div class="bulb"><div class="sw" id="sw${i}"></div>${n}</div>`).join("");
+}
+drawBulbs();
+
+const status = (t, err) => { const s = document.getElementById("status"); s.textContent = t; s.classList.toggle("err", !!err); };
+const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
+const ctx = canvas.getContext("2d", { willReadFrequently: true });
+const video = document.getElementById("v");
+let stream = null, ticker = null, smooth = [], sent = [], inflight = false, lastSend = 0;
+document.getElementById("dbg").style.display = opt.debug === "on" ? "block" : "none";
+
+// ---------- debug numbers ----------
+let dbg;
+function dbgReset() {
+  dbg = { t0: performance.now(), ticks: 0, frames: 0, noFrame: 0, calcMs: 0, posts: 0, skipped: 0, keepalive: 0, fails: 0,
+          rtt: [], cuts: 0, settle: [], pendingCut: null, board: null, lastErr: "" };
+}
+dbgReset();
+const pct = (a, p) => a.length ? Math.round([...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * p))]) : "-";
+function dbgPaint(out) {
+  if (opt.debug !== "on") return;
+  const secs = (performance.now() - dbg.t0) / 1000, r = n => (n / secs).toFixed(1);
+  const avg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : "-";
+  const b = dbg.board;
+  document.getElementById("dbg").textContent =
+`mode          ${({0.12: "calm", 0.3: "normal", 0.65: "fast"})[opt.speed] || opt.speed} (smoothing ${opt.speed})   ${opt.layout} · brightness ${opt.bright}
+window        ${secs.toFixed(0)} s   (resets when you change the speed)
+capture       ticks ${r(dbg.ticks)}/s · frames ${r(dbg.frames)}/s · no frame ${dbg.noFrame} · analyse ${(dbg.calcMs / Math.max(1, dbg.frames)).toFixed(1)} ms
+sending       ${r(dbg.posts)}/s (cap ${(1000 / SEND_EVERY).toFixed(1)}/s) · unchanged ${dbg.skipped} · keep-alive ${dbg.keepalive} · failed ${dbg.fails}
+round trip    avg ${avg(dbg.rtt)} ms · p95 ${pct(dbg.rtt, 0.95)} ms · max ${dbg.rtt.length ? Math.round(Math.max(...dbg.rtt)) : "-"} ms
+scene cuts    ${dbg.cuts} · settle (cut → colour sent) median ${pct(dbg.settle, 0.5)} ms · p95 ${pct(dbg.settle, 0.95)} ms
+board         ${b ? `${b.posts_per_s} posts/s · ${b.bulb_updates_per_s} bulb updates/s · bulb ${b.bulb_ms_avg} ms avg, ${b.bulb_ms_max} ms max · errors ${b.errors}` : "waiting…"}
+now           ${(out || []).map(c => `${c.h}°/${c.s}%/${c.b}%`).join("   ")}${dbg.lastErr ? "\nlast error    " + dbg.lastErr : ""}`;
+}
+setInterval(async () => {
+  if (opt.debug !== "on" || !stream) return;
+  try { const j = await (await fetch("/api/screen")).json(); if (j.stats) dbg.board = j.stats; } catch (e) {}
+}, 6000);
+
+// Colour of a region: average weighted towards vivid pixels (so a bright logo on a grey
+// page still shows), brightness from the region's overall light.
+function regionColour(d, x0, x1) {
+  let r = 0, g = 0, b = 0, wsum = 0, ysum = 0, n = 0;
+  for (let y = 0; y < H; y++) for (let x = x0; x < x1; x++) {
+    const i = (y * W + x) * 4, R = d[i] / 255, G = d[i + 1] / 255, B = d[i + 2] / 255;
+    const mx = Math.max(R, G, B), mn = Math.min(R, G, B), s = mx ? (mx - mn) / mx : 0;
+    const w = 0.03 + s * s * mx;
+    r += R * w; g += G * w; b += B * w; wsum += w;
+    ysum += 0.2126 * R + 0.7152 * G + 0.0722 * B; n++;
+  }
+  return [r / wsum, g / wsum, b / wsum, ysum / n];
+}
+function rgbToHsv(r, g, b) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0;
+  if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, mx ? d / mx : 0, mx];
+}
+
+function frame() {
+  dbg.ticks++;
+  if (!stream || video.readyState < 2) { dbg.noFrame++; return; }
+  const tc = performance.now();
+  ctx.drawImage(video, 0, 0, W, H);
+  const d = ctx.getImageData(0, 0, W, H).data;
+  const n = names.length || 2;
+  const regions = opt.layout === "split" && n > 1
+    ? Array.from({ length: n }, (_, i) => [Math.floor(i * W / n), Math.floor((i + 1) * W / n)])
+    : Array.from({ length: n }, () => [0, W]);
+  let cut = false;
+  const out = regions.map(([a, b], i) => {
+    const c = regionColour(d, a, b);
+    const s = smooth[i] || c;
+    const diff = Math.abs(c[0] - s[0]) + Math.abs(c[1] - s[1]) + Math.abs(c[2] - s[2]) + Math.abs(c[3] - s[3]);
+    if (diff > 0.6) cut = true; // a scene change: measure how long the bulbs take to catch up
+    smooth[i] = s.map((v, k) => v + (c[k] - v) * opt.speed);
+    const [r, g, bl, y] = smooth[i];
+    let [h, sat, v] = rgbToHsv(r, g, bl);
+    sat = Math.min(1, sat * 1.25); // bulbs look paler than screens
+    const bri = opt.bright === "fixed" ? 70 : Math.round(Math.min(100, Math.max(2, 3 + 110 * Math.pow(y, 0.75))));
+    return { h: Math.round(h), s: Math.round(sat * 100), b: bri, css: `hsl(${Math.round(h)} ${Math.round(sat * 100)}% ${25 + bri * 0.35}%)` };
+  });
+  dbg.frames++; dbg.calcMs += performance.now() - tc;
+  if (cut && !dbg.pendingCut) { dbg.cuts++; dbg.pendingCut = { t: performance.now(), target: regions.map(([a, b]) => regionColour(d, a, b)) }; }
+  if (dbg.pendingCut) { // settled once the smoothed colour is close to the cut's colour
+    const near = smooth.every((s, i) => s.slice(0, 4).every((v, k) => Math.abs(v - dbg.pendingCut.target[i][k]) < 0.06));
+    if (near) dbg.pendingCut.near = dbg.pendingCut.near || performance.now();
+    if (performance.now() - dbg.pendingCut.t > 8000) dbg.pendingCut = null;
+  }
+  dbgPaint(out);
+  out.forEach((c, i) => { const el = document.getElementById("sw" + i); if (el) { el.style.background = c.css; el.style.boxShadow = `0 0 24px ${c.css}`; } });
+  send(out);
+}
+
+function changed(a, b) {
+  if (!b) return true;
+  const dh = Math.abs(((a.h - b.h + 540) % 360) - 180);
+  return dh > 3 || Math.abs(a.s - b.s) > 3 || Math.abs(a.b - b.b) > 2;
+}
+async function send(out) {
+  const now = Date.now();
+  if (inflight || now - lastSend < SEND_EVERY) return;
+  const isChange = out.some((c, i) => changed(c, sent[i]));
+  if (!isChange && now - lastSend < 3000) { dbg.skipped++; return; } // keep-alive every 3 s
+  if (!isChange) dbg.keepalive++;
+  inflight = true; lastSend = now;
+  const t0 = performance.now();
+  try {
+    const r = await fetch("/api/screen", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bulbs: out.map(({ h, s, b }) => ({ h, s, b })) }) });
+    if (!r.ok) throw new Error(await r.text());
+    dbg.posts++; dbg.rtt.push(performance.now() - t0); if (dbg.rtt.length > 500) dbg.rtt.shift();
+    if (dbg.pendingCut && dbg.pendingCut.near) { dbg.settle.push(performance.now() - dbg.pendingCut.t); dbg.pendingCut = null; }
+    sent = out;
+    status("Running · the bulbs follow your screen");
+  } catch (e) { dbg.fails++; dbg.lastErr = e.message; status("Board not reachable: " + e.message, true); }
+  inflight = false;
+}
+
+async function start() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    status(window.isSecureContext ? "This browser can't capture the screen. Try Chrome or Firefox on a computer." : "Needs the secure page: open https://" + location.hostname + "/screen", true);
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 10, max: 15 }, width: { ideal: 640 } }, audio: false });
+  } catch (e) { status("Screen sharing was not allowed", true); return; }
+  video.srcObject = stream;
+  await video.play().catch(() => {});
+  video.style.display = opt.preview === "on" ? "block" : "none";
+  stream.getVideoTracks()[0].addEventListener("ended", stop);
+  // A worker's timer keeps ticking when this tab is in the background (page timers slow to 1/s).
+  const blob = new Blob(["setInterval(() => postMessage(0), 100)"], { type: "text/javascript" });
+  ticker = new Worker(URL.createObjectURL(blob));
+  ticker.onmessage = frame;
+  smooth = []; sent = []; dbgReset();
+  const go = document.getElementById("go");
+  go.textContent = "Stop"; go.className = "stop";
+  status("Starting…");
+}
+async function stop() {
+  if (ticker) ticker.terminate();
+  ticker = null;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; video.style.display = "none";
+  const go = document.getElementById("go");
+  go.textContent = "Start: choose a screen"; go.className = "primary";
+  try { await fetch("/api/screen", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"stop":true}' }); } catch (e) {}
+  status("Stopped · lights back to how they were");
+}
+document.getElementById("go").onclick = () => stream ? stop() : start();
+window.addEventListener("pagehide", () => { if (stream) navigator.sendBeacon("/api/screen", new Blob(['{"stop":true}'], { type: "application/json" })); });
+</script>
+</body>
+</html>

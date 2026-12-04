@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14161a">
+<title>Lights</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lights">
+<style>
+  :root {
+    --bg: #14161a; --card: #1e2127; --line: #2c3038; --text: #e8eaed; --muted: #8b919c;
+    --accent: #f5b14c; --off: #3a3f48; --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); -webkit-tap-highlight-color: transparent;
+  }
+  main { max-width: 520px; margin: 0 auto; padding: 20px 16px 40px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 4px; }
+  h1 { font-size: 26px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+  #status { color: var(--muted); font-size: 14px; margin-bottom: 18px; min-height: 20px; }
+  .row { display: flex; gap: 10px; margin-bottom: 18px; }
+  button {
+    font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 12px 14px; cursor: pointer; flex: 1;
+  }
+  button:active { transform: scale(0.98); }
+  button.primary { background: var(--accent); color: #1b1300; border-color: transparent; font-weight: 600; }
+  .bulb {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px; margin-bottom: 14px; transition: opacity .2s;
+  }
+  .bulb.offline { opacity: .5; }
+  .top { display: flex; align-items: center; gap: 12px; }
+  .dot {
+    width: 38px; height: 38px; border-radius: 50%; flex: none; background: var(--off);
+    box-shadow: 0 0 0 1px var(--line) inset; transition: background .3s, box-shadow .3s;
+  }
+  .name { font-weight: 600; font-size: 17px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .grow { flex: 1; min-width: 0; }
+  .switch { position: relative; width: 52px; height: 30px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span {
+    position: absolute; inset: 0; background: var(--off); border-radius: 30px; transition: background .2s; cursor: pointer;
+  }
+  .switch span::after {
+    content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px;
+    background: #fff; border-radius: 50%; transition: transform .2s;
+  }
+  .switch input:checked + span { background: var(--accent); }
+  .switch input:checked + span::after { transform: translateX(22px); }
+  .controls { margin-top: 14px; display: grid; gap: 12px; }
+  .bulb:not(.on) .controls, .bulb.plug .controls { display: none; }
+  .bulb:not(.plug) .plugopts { display: none; }
+  .plugopts { margin-top: 12px; }
+  select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
+  #sleep-dot.on { background: radial-gradient(circle at 35% 35%, #c9d6ff, #3b4a8a 60%); box-shadow: 0 0 12px #6f82d6; }
+  .bulb.plug .dot { border-radius: 10px; }
+  label.slider { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+  input[type=range] { width: 100%; height: 28px; accent-color: var(--accent); }
+  input.hue { accent-color: #fff; }
+  .tabs { display: flex; gap: 6px; }
+  .tabs button { padding: 8px; font-size: 14px; }
+  .tabs button.active { background: var(--line); border-color: var(--muted); }
+  .swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+  .swatches button {
+    flex: none; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 2px solid var(--line);
+  }
+  .hidden { display: none !important; }
+  h2 { font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 22px 4px 10px; }
+  .scene { margin-bottom: 14px; }
+  button.go { flex: none; padding: 9px 16px; background: var(--accent); color: #1b1300; border-color: transparent; font-weight: 600; }
+  button.go.stop { background: var(--line); color: var(--text); }
+  .opts { margin-top: 12px; display: grid; gap: 8px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips button { flex: none; padding: 7px 12px; font-size: 14px; border-radius: 20px; }
+  .chips button.active { background: var(--line); border-color: var(--muted); }
+  @keyframes flicker { 0%,100% { opacity: 1 } 40% { opacity: .75 } 60% { opacity: .9 } }
+  #fire-dot.on { background: radial-gradient(circle at 50% 70%, #ffd27a, #ff7a1a 45%, #b3200c); box-shadow: 0 0 16px #ff7a1a; animation: flicker 1.3s infinite; }
+  .formrow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
+  .formrow label { display: flex; gap: 8px; align-items: center; }
+  input[type=time] { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; color-scheme: dark; }
+  label.check input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .chips .lbl { font-size: 13px; color: var(--muted); align-self: center; margin-right: 2px; }
+  .row.tight { margin: 0; }
+  #wake-dot.on { background: linear-gradient(0deg, #b3200c, #ff8a3d 45%, #ffe2a8); box-shadow: 0 0 14px #ff8a3d; }
+  #wake-dot.armed { background: linear-gradient(0deg, #5a2412, #8a4a22); }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; word-break: break-all; color: var(--text); }
+  button.small { flex: none; padding: 6px 12px; font-size: 14px; }
+  #ntfy-dot.on { background: #7bd88f; box-shadow: 0 0 10px #7bd88f; }
+  #act-list { list-style: none; margin: 0; padding: 0; }
+  #act-list li { display: flex; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  #act-list li:last-child { border-bottom: 0; }
+  #act-list time { color: var(--muted); flex: none; width: 78px; font-variant-numeric: tabular-nums; }
+  #act-more { margin-top: 8px; width: 100%; }
+  .album .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hours { display: flex; gap: 4px; overflow-x: auto; margin-top: 12px; padding-bottom: 2px; }
+  .hours div { flex: 1 0 46px; text-align: center; font-size: 12px; color: var(--muted); padding: 6px 0; border-radius: 10px; line-height: 1.5; }
+  .hours div b { display: block; font-size: 18px; font-weight: normal; }
+  .hours div.dk { background: rgba(255, 196, 90, .13); color: #ffd58a; }
+  #wx-dot.on { background: #ffd58a; box-shadow: 0 0 10px #ffd58a; }
+  .sunpt { display: grid; gap: 6px; }
+  .sunpt .formrow { justify-content: space-between; font-size: 14px; }
+  .sunpt input { width: 100%; accent-color: var(--accent); }
+  .ticks { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); line-height: 1.3; }
+  .ticks span:nth-child(2) { text-align: center; margin-left: 30%; }
+  .ticks span:last-child { text-align: right; }
+  .linkcard { display: block; color: inherit; text-decoration: none; }
+  .chev { font-size: 28px; color: var(--muted); line-height: 1; }
+  #screen-dot.on { background: linear-gradient(135deg, #4fc3ff, #ff4fd8); box-shadow: 0 0 10px #4fc3ff; }
+  .pomo-run { margin-top: 12px; text-align: center; }
+  .pomo-clock { font-size: 44px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+  .pomo-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 6px 0 10px; }
+  .pomo-bar div { height: 100%; width: 0; background: var(--accent); transition: width 1s linear; }
+  #pomo.break .pomo-bar div { background: #5fd38d; }
+  #pomo-dot.work { background: #fff6e0; box-shadow: 0 0 10px #fff6e0; }
+  #pomo-dot.break { background: #5fd38d; box-shadow: 0 0 10px #5fd38d; }
+  .biobtn { width: 100%; margin: -8px 0 16px; display: flex; justify-content: space-between; align-items: center;
+            background: linear-gradient(90deg, rgba(255,190,120,.14), rgba(255,230,200,.06)); }
+  .biobtn span { color: var(--muted); font-size: 14px; }
+  .fade-row { margin: -6px 0 18px; }
+  .credit { font-size: 12px; color: var(--muted); }
+  .credit a { color: inherit; }
+  /* now playing */
+  .np { position: relative; overflow: hidden; background: var(--card); border: 1px solid var(--line);
+        border-radius: var(--radius); padding: 16px; margin-bottom: 18px; }
+  .np-bg { position: absolute; inset: -40px; background-size: cover; background-position: center;
+           filter: blur(36px) saturate(1.5); opacity: .45; transition: background-image .6s; }
+  .np > *:not(.np-bg) { position: relative; }
+  .np-main { display: flex; gap: 14px; align-items: center; }
+  .np-main a { flex: none; line-height: 0; }
+  #np-art { width: 92px; height: 92px; border-radius: 10px; object-fit: cover; background: var(--line);
+            box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+  .np-title { font-weight: 650; font-size: 18px; line-height: 1.25; overflow: hidden; display: -webkit-box;
+              -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .np-artist { font-size: 14px; color: #c9ccd2; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .np-dev { font-size: 12px; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .np-prog { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 12px; color: #c9ccd2;
+             font-variant-numeric: tabular-nums; }
+  .np-prog span { width: 34px; }
+  .np-prog span:last-child { text-align: right; }
+  .np input[type=range] { flex: 1; accent-color: #fff; min-width: 0; }
+  .np-ctl { display: flex; justify-content: center; align-items: center; gap: 10px; margin-top: 6px; }
+  .ic { flex: none; background: none; border: 0; padding: 8px; border-radius: 50%; color: #e8eaed; line-height: 0; position: relative; }
+  .ic svg { width: 26px; height: 26px; fill: currentColor; }
+  .ic.small svg { width: 22px; height: 22px; }
+  .ic.dim { color: #9aa0a8; }
+  .ic.on { color: #1ed760; }
+  .ic.on::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #1ed760; }
+  .ic sup { position: absolute; top: 5px; right: 4px; font-size: 10px; font-weight: 700; line-height: 1; }
+  .ic.big { background: #fff; color: #111; padding: 12px; }
+  .ic.big svg { width: 30px; height: 30px; }
+  .ic:disabled { opacity: .35; }
+  .np-foot { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .np-foot svg { width: 18px; height: 18px; fill: #c9ccd2; flex: none; }
+  .np-lights { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #c9ccd2; flex: none; }
+  .np-lights .switch { transform: scale(.8); margin: -3px -4px; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-left: -4px; box-shadow: 0 0 0 2px var(--card); }
+  .pill { flex: none; padding: 6px 12px; font-size: 13px; border-radius: 20px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); }
+  .pill.on { border-color: transparent; color: #111; font-weight: 650;
+             background: linear-gradient(90deg, #ff4fd8, #ffd84f, #4fffb0, #4fc3ff, #b44fff, #ff4fd8); background-size: 300% 100%;
+             animation: disco 2.4s linear infinite; }
+  @keyframes disco { to { background-position: 300% 0; } }
+  #np-bpm { font-size: 12px; color: #c9ccd2; flex: none; }
+  #np-note { font-size: 12px; color: #ffcf8a; margin-top: 8px; }
+  #np-note:empty { display: none; }
+  #err { color: #ff8a80; font-size: 14px; min-height: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Lights</h1></header>
+  <div id="status">Loading…</div>
+  <section class="np hidden" id="np">
+    <div class="np-bg" id="np-bg"></div>
+    <div class="np-main">
+      <a id="np-link" target="_blank" rel="noopener"><img id="np-art" alt=""></a>
+      <div class="grow">
+        <div class="np-title" id="np-title"></div>
+        <div class="np-artist" id="np-artist"></div>
+        <div class="np-dev" id="np-dev"></div>
+      </div>
+    </div>
+    <div class="np-prog"><span id="np-pos">0:00</span><input type="range" id="np-seek" min="0" max="1000" value="0"><span id="np-dur">0:00</span></div>
+    <div class="np-ctl">
+      <button class="ic small dim" id="np-shuffle" title="Shuffle"><svg viewBox="0 0 24 24"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg></button>
+      <button class="ic" id="np-prev" title="Previous"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+      <button class="ic big" id="np-play" title="Play/pause"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
+      <button class="ic" id="np-next" title="Next"><svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg></button>
+      <button class="ic small dim" id="np-repeat" title="Repeat"><svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg><sup></sup></button>
+    </div>
+    <div class="np-foot">
+      <span id="np-volbox" style="display:contents"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg><input type="range" id="np-vol" min="0" max="100"></span>
+    </div>
+    <div class="np-foot">
+      <span id="np-bpm"></span><span class="grow"></span>
+      <button class="pill hidden" id="np-disco" title="Lights jump with the beat">🪩 Disco</button>
+      <label class="np-lights" id="np-lights"><span id="np-sw"></span>Lights<span class="switch"><input type="checkbox" id="np-album"><span></span></span></label>
+    </div>
+    <div id="np-note"></div>
+  </section>
+  <div class="row">
+    <button class="primary" onclick="setAll(true)">All lights on</button>
+    <button onclick="setAll(false)">All lights off</button>
+  </div>
+  <button class="biobtn" id="bio-btn" onclick="bioReset()">Back to biorhythm <span id="bio-btn-v"></span></button>
+  <div class="chips fade-row" data-group="fade"><span class="lbl">Fade on/off</span><button data-v="0">Off</button><button data-v="1">1 s</button><button data-v="2" class="active">2 s</button><button data-v="5">5 s</button><button data-v="10">10 s</button></div>
+  <div id="bulbs"></div>
+  <h2 id="plugs-h" class="hidden">Plugs</h2>
+  <div id="plugs"></div>
+  <h2>Scenes</h2>
+  <section class="bulb album hidden" id="album">
+    <div class="top">
+      <div class="dot" id="album-dot"></div>
+      <div class="grow"><div class="name">Album colours</div><div class="sub" id="album-sub"></div></div>
+      <label class="switch"><input type="checkbox" id="album-on"><span></span></label>
+    </div>
+  </section>
+  <section class="bulb scene" id="fire">
+    <div class="top">
+      <div class="dot" id="fire-dot"></div>
+      <div class="grow"><div class="name">Fireplace</div><div class="sub" id="fire-sub">Off</div></div>
+      <button class="go" id="fire-go">Start</button>
+    </div>
+    <div class="opts" id="fire-opts">
+      <div class="chips" data-group="fire-style">
+        <button data-v="cosy" class="active">Cosy</button><button data-v="lively">Lively</button>
+      </div>
+      <div class="chips" data-group="fire-min">
+        <button data-v="30">30 min</button><button data-v="60">1 h</button>
+        <button data-v="120" class="active">2 h</button><button data-v="0">Until off</button>
+      </div>
+    </div>
+  </section>
+  <section class="bulb scene" id="wake">
+    <div class="top">
+      <div class="dot" id="wake-dot"></div>
+      <div class="grow"><div class="name">Wake-up light</div><div class="sub" id="wake-sub">Off</div></div>
+      <label class="switch"><input type="checkbox" id="wake-on"><span></span></label>
+    </div>
+    <div class="opts">
+      <div class="formrow">
+        <label>Alarm <input type="time" id="wake-time" value="07:00"></label>
+        <label class="check"><input type="checkbox" id="wake-home" checked> Only when I'm home</label>
+      </div>
+      <div class="chips multi" id="wake-days">
+        <button data-v="1">Mo</button><button data-v="2">Tu</button><button data-v="3">We</button><button data-v="4">Th</button><button data-v="5">Fr</button><button data-v="6">Sa</button><button data-v="0">Su</button>
+      </div>
+      <div class="chips" data-group="wake-min">
+        <span class="lbl">Sunrise</span><button data-v="10">10 min</button><button data-v="20" class="active">20 min</button><button data-v="30">30 min</button>
+      </div>
+      <div class="row tight"><button id="wake-preview">Preview (1 min)</button></div>
+    </div>
+  </section>
+  <section class="bulb scene" id="sleep">
+    <div class="top">
+      <div class="dot" id="sleep-dot"></div>
+      <div class="grow"><div class="name">Sleep timer</div><div class="sub" id="sleep-sub">Off</div></div>
+      <button class="go" id="sleep-go">Start</button>
+    </div>
+    <div class="opts" id="sleep-opts">
+      <div class="chips" data-group="sleep-min">
+        <button data-v="15">15 min</button><button data-v="30" class="active">30 min</button><button data-v="45">45 min</button><button data-v="60">1 h</button><button data-v="90">1.5 h</button>
+      </div>
+    </div>
+  </section>
+  <section class="bulb scene" id="pomo">
+    <div class="top">
+      <div class="dot" id="pomo-dot"></div>
+      <div class="grow"><div class="name">Pomodoro</div><div class="sub" id="pomo-sub">Bright light while you work, green on breaks (after dark) · red flash when time's up</div></div>
+      <button class="go" id="pomo-go">Start</button>
+    </div>
+    <div class="pomo-run hidden" id="pomo-run">
+      <div class="pomo-clock" id="pomo-clock">25:00</div>
+      <div class="pomo-bar"><div id="pomo-fill"></div></div>
+      <div class="row tight"><button class="small" id="pomo-skip">Skip to next</button></div>
+    </div>
+    <div class="opts" id="pomo-opts">
+      <div class="chips" data-group="pomo-work"><span class="lbl">Work</span><button data-v="15">15 min</button><button data-v="25" class="active">25 min</button><button data-v="50">50 min</button></div>
+      <div class="chips" data-group="pomo-break"><span class="lbl">Break</span><button data-v="5" class="active">5 min</button><button data-v="10">10 min</button></div>
+      <div class="chips" data-group="pomo-rounds"><span class="lbl">Rounds</span><button data-v="2">2</button><button data-v="4" class="active">4</button><button data-v="0">Until I stop</button></div>
+      <label class="check"><input type="checkbox" id="pomo-notify"> Also notify my phone</label>
+    </div>
+  </section>
+  <a class="bulb scene linkcard" id="screen-link" href="/screen">
+    <div class="top">
+      <div class="dot" id="screen-dot"></div>
+      <div class="grow"><div class="name">Screen sync</div><div class="sub" id="screen-sub">Bulbs take the colours of your computer screen · open on the laptop</div></div>
+      <span class="chev">›</span>
+    </div>
+  </a>
+  <h2>Weather &amp; daylight</h2>
+  <section class="bulb scene" id="wx">
+    <div class="top">
+      <div class="dot" id="wx-dot"></div>
+      <div class="grow"><div class="name" id="wx-now">Weather</div><div class="sub" id="wx-sub">Loading forecast…</div></div>
+    </div>
+    <div class="hours" id="wx-hours"></div>
+    <div class="opts">
+      <div class="sunpt">
+        <div class="formrow"><span>Lights needed when</span><b id="wx-pt-label"></b></div>
+        <input type="range" id="wx-pt" min="-6" max="4" step="0.5">
+        <div class="ticks"><span>sun 4° up<br>early</span><span>sunset</span><span>end of twilight<br>late</span></div>
+        <div class="row tight"><button class="small" id="wx-cal">It's dark enough now: use this</button></div>
+      </div>
+      <label class="check"><input type="checkbox" id="wx-bio"> Biorhythm: white light follows the day <span style="color:var(--muted)" id="wx-bio-now"></span></label>
+      <label class="check" style="padding-left:26px"><input type="checkbox" id="wx-cold"> Warmer light when it's cold outside</label>
+      <label class="check"><input type="checkbox" id="wx-weather"> Clouds and rain make it dark earlier</label>
+      <label class="check"><input type="checkbox" id="wx-auto"> Switch lights on when it gets dark while I'm home</label>
+      <div class="credit">Highlighted hours need light. Light outside is estimated from the sun and the forecast. Forecast by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a></div>
+    </div>
+  </section>
+  <h2 id="ntfy-h" class="hidden">Phone alerts</h2>
+  <section class="bulb scene hidden" id="ntfy">
+    <div class="top">
+      <div class="dot" id="ntfy-dot"></div>
+      <div class="grow"><div class="name">“You left” alert</div><div class="sub">Tells you when you leave with a plug still on, with buttons to switch it off</div></div>
+      <label class="switch"><input type="checkbox" id="ntfy-on"><span></span></label>
+    </div>
+    <div class="opts">
+      <div class="sub">In the <b>ntfy</b> app, tap + and subscribe to this topic:</div>
+      <div class="formrow"><code id="ntfy-topic"></code><button class="small" id="ntfy-copy">Copy</button></div>
+      <div class="row tight"><button id="ntfy-test">Send test alert</button></div>
+    </div>
+  </section>
+  <h2>Activity</h2>
+  <section class="bulb" id="activity"><ol id="act-list"></ol><button class="small hidden" id="act-more">Show more</button></section>
+  <div id="err"></div>
+</main>
+
+<template id="bulb-tpl">
+  <section class="bulb">
+    <div class="top">
+      <div class="dot"></div>
+      <div class="grow"><div class="name"></div><div class="sub"></div></div>
+      <label class="switch"><input type="checkbox" class="power"><span></span></label>
+    </div>
+    <div class="controls">
+      <label class="slider">Brightness <input type="range" class="bright" min="1" max="100"></label>
+      <div class="tabs">
+        <button class="tab-color">Colour</button>
+        <button class="tab-white">White</button>
+      </div>
+      <div class="pane-color">
+        <div class="swatches"></div>
+        <label class="slider" style="margin-top:10px">Hue <input type="range" class="hue" min="0" max="360"></label>
+        <label class="slider">Saturation <input type="range" class="sat" min="0" max="100"></label>
+      </div>
+      <div class="pane-white hidden">
+        <label class="slider">Warm ↔ Cool <input type="range" class="temp" min="2500" max="6500" step="100"></label>
+      </div>
+    </div>
+    <div class="plugopts formrow">
+      <label>Auto-off after
+        <select class="maxh"><option value="0">never</option><option value="0.5">30 min</option><option value="1">1 h</option><option value="2">2 h</option><option value="3">3 h</option><option value="4">4 h</option><option value="6">6 h</option><option value="8">8 h</option></select>
+      </label>
+      <label>Daily off at <input type="time" class="offat"></label>
+    </div>
+  </section>
+</template>
+
+<script>
+const SWATCHES = [[20, 90], [35, 100], [0, 100], [120, 100], [200, 100], [270, 90], [320, 80]];
+const els = {};          // host -> element refs
+let busyUntil = 0;       // skip polling right after user input so sliders don't jump
+
+async function api(path, body) {
+  const opts = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+function hsl(h, s, b) { return `hsl(${h} ${s}% ${35 + b * 0.25}%)`; }
+function kelvinColor(k) { const t = (k - 2500) / 4000; return `rgb(255 ${Math.round(190 + 60 * t)} ${Math.round(120 + 135 * t)})`; }
+
+function send(host, params) {
+  busyUntil = Date.now() + 3000;
+  return api("/api/set", { host, ...params })
+    .then(r => { document.getElementById("err").textContent = r.ok ? "" : "Some bulbs didn't respond."; })
+    .catch(e => { document.getElementById("err").textContent = "Error: " + e.message; });
+}
+
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+async function bioReset() {
+  busyUntil = Date.now() + 3000;
+  await api("/api/biorhythm", {}).catch(e => document.getElementById("err").textContent = "Error: " + e.message);
+  setTimeout(() => refresh(true), 1200);
+}
+async function setAll(on) {
+  busyUntil = Date.now() + 3000;
+  await api("/api/set", { all: true, on }).catch(e => document.getElementById("err").textContent = "Error: " + e.message);
+  refresh(true);
+}
+
+function build(b) {
+  const node = document.getElementById("bulb-tpl").content.firstElementChild.cloneNode(true);
+  node.classList.toggle("plug", b.kind === "plug");
+  const q = s => node.querySelector(s);
+  const e = { node, dot: q(".dot"), name: q(".name"), sub: q(".sub"), power: q(".power"), bright: q(".bright"),
+              hue: q(".hue"), sat: q(".sat"), temp: q(".temp"), tabC: q(".tab-color"), tabW: q(".tab-white"),
+              paneC: q(".pane-color"), paneW: q(".pane-white"), mode: "color" };
+  e.hue.style.background = "linear-gradient(90deg,red,yellow,lime,cyan,blue,magenta,red)";
+  e.hue.style.borderRadius = "14px";
+
+  e.power.onchange = () => { node.classList.toggle("on", e.power.checked); paint(e); send(b.host, { on: e.power.checked }); };
+  const sendBright = debounce(() => send(b.host, { brightness: +e.bright.value }), 250);
+  e.bright.oninput = () => { paint(e); sendBright(); };
+  const sendColor = debounce(() => send(b.host, { hue: +e.hue.value, saturation: +e.sat.value }), 250);
+  e.hue.oninput = e.sat.oninput = () => { e.mode = "color"; paint(e); sendColor(); };
+  const sendTemp = debounce(() => send(b.host, { color_temp: +e.temp.value }), 250);
+  e.temp.oninput = () => { e.mode = "white"; paint(e); sendTemp(); };
+  e.tabC.onclick = () => { setMode(e, "color"); send(b.host, { hue: +e.hue.value, saturation: +e.sat.value }); };
+  e.tabW.onclick = () => { setMode(e, "white"); send(b.host, { color_temp: +e.temp.value }); };
+
+  const sw = q(".swatches");
+  for (const [h, s] of SWATCHES) {
+    const btn = document.createElement("button");
+    btn.style.background = hsl(h, s, 100);
+    btn.title = `Hue ${h}`;
+    btn.onclick = () => { e.hue.value = h; e.sat.value = s; setMode(e, "color"); send(b.host, { hue: h, saturation: s }); };
+    sw.appendChild(btn);
+  }
+  if (b.kind === "plug") {
+    e.maxh = q(".maxh"); e.offat = q(".offat");
+    const saveRule = async () => {
+      e.ruleEditing = Date.now() + 4000;
+      try { await api("/api/plugrule", { host: b.host, max_hours: +e.maxh.value, off_at: e.offat.value || "" }); }
+      catch (err) { document.getElementById("err").textContent = "Error: " + err.message; }
+    };
+    e.maxh.onchange = saveRule; e.offat.onchange = saveRule;
+    document.getElementById("plugs-h").classList.remove("hidden");
+  }
+  document.getElementById(b.kind === "plug" ? "plugs" : "bulbs").appendChild(node);
+  return e;
+}
+
+function setMode(e, mode) { e.mode = mode; paint(e); }
+
+function paint(e) {
+  const on = e.power.checked;
+  e.tabC.classList.toggle("active", e.mode === "color");
+  e.tabW.classList.toggle("active", e.mode === "white");
+  e.paneC.classList.toggle("hidden", e.mode !== "color");
+  e.paneW.classList.toggle("hidden", e.mode !== "white");
+  if (e.node.classList.contains("plug")) {
+    e.dot.style.background = on ? "#7bd88f" : "";
+    e.dot.style.boxShadow = on ? "0 0 12px #7bd88f" : "";
+    let sub = e.node.classList.contains("offline") ? "Not responding" : (on ? "On" : "Off");
+    if (on && e.offTime) sub += ` · auto-off ${e.offTime}`;
+    e.sub.textContent = sub;
+    return;
+  }
+  const col = e.mode === "white" ? kelvinColor(+e.temp.value) : hsl(+e.hue.value, +e.sat.value, +e.bright.value);
+  e.dot.style.background = on ? col : "";
+  e.dot.style.boxShadow = on ? `0 0 ${8 + e.bright.value / 5}px ${col}` : "";
+  e.sub.textContent = !e.node.classList.contains("offline") ? (on ? `${e.bright.value}%` : "Off") : "Not responding";
+}
+
+async function refresh(force) {
+  if (!force && Date.now() < busyUntil) return;
+  lastRefresh = Date.now();
+  let s;
+  try { s = await api("/api/state"); } catch (err) { document.getElementById("status").textContent = "Board not reachable"; return; }
+  const ago = s.last_seen ? Math.round((Date.now() / 1000 - s.last_seen) / 60) : null;
+  document.getElementById("status").textContent =
+    `${s.home ? "You're home" : "Away"}${!s.home && ago != null ? ` (last seen ${ago} min ago)` : ""} · ` +
+    `${s.dark ? `dark outside (${s.dark_reason || "sun is down"})` : "daylight"} · sun ${s.sun}°`;
+  if (s.weather) paintWeather(s.weather, s.dark);
+  if (s.pomodoro) paintPomo(s.pomodoro);
+  if (s.fade !== undefined && !(Date.now() < fadeEditing))
+    document.querySelectorAll('.chips[data-group="fade"] button').forEach(b => b.classList.toggle("active", +b.dataset.v === s.fade));
+  animating = !!(s.effect && s.effect.name) || !!(s.album && s.album.active) || !!(s.pomodoro && s.pomodoro.running);
+  document.getElementById("album").classList.toggle("hidden", !s.album_available);
+  if (s.album) { paintAlbum(s.album); paintNpAlbum(s.album, s.album_available); }
+  if (s.effect) paintEffect(s.effect);
+  if (s.alarm) paintAlarm(s.alarm, s.next_alarm, s.effect);
+  if (s.ntfy) paintNtfy(s.ntfy);
+  if (force || Date.now() - lastActivity > 9000) { lastActivity = Date.now(); loadActivity(); }
+  for (const b of s.bulbs) {
+    const e = els[b.host] || (els[b.host] = build(b));
+    e.name.textContent = b.name;
+    e.node.classList.toggle("offline", !b.online);
+    if (!b.online) { paint(e); continue; }
+    e.power.checked = b.on;
+    e.node.classList.toggle("on", b.on);
+    if (b.kind === "plug") {
+      const r = (s.plug_rules || {})[b.host] || { max_hours: 0, off_at: "" };
+      if (!(Date.now() < e.ruleEditing)) { e.maxh.value = String(r.max_hours); e.offat.value = r.off_at || ""; }
+      const since = (s.plug_on_since || {})[b.host];
+      const times = [];
+      if (since && r.max_hours) times.push(since + r.max_hours * 3600);
+      if (r.off_at) { const [h, m] = r.off_at.split(":"); const d = new Date(); d.setHours(+h, +m, 0, 0); if (d < new Date()) d.setDate(d.getDate() + 1); times.push(d / 1000); }
+      e.offTime = times.length ? hhmm(Math.min(...times)) : "";
+      paint(e); continue;
+    }
+    e.bright.value = b.brightness;
+    if (b.color_temp > 0) { e.mode = "white"; e.temp.value = b.color_temp; }
+    else { e.mode = "color"; e.hue.value = b.hue; e.sat.value = b.saturation; }
+    paint(e);
+  }
+}
+
+function paintAlbum(a) {
+  const on = document.getElementById("album-on");
+  on.checked = a.enabled;
+  const sub = a.active && a.track ? `♪ ${a.track} · ${a.artist}${a.status && a.status.startsWith("Daylight") ? " · daylight: only lights already on" : ""}`
+            : a.enabled ? (a.status || "Waiting for Spotify to play") + " · lights follow the cover while Spotify plays (switched on after dark)"
+            : "Lights follow the album cover while Spotify plays";
+  document.getElementById("album-sub").textContent = sub;
+  const dot = document.getElementById("album-dot");
+  if (a.active && a.colours && a.colours.length) {
+    const c = a.colours.map(([h, s]) => `hsl(${h} ${s}% 55%)`);
+    dot.style.background = `linear-gradient(135deg, ${c[0]} 50%, ${c[1] || c[0]} 50%)`;
+    dot.style.boxShadow = `0 0 14px ${c[0]}`;
+  } else { dot.style.background = ""; dot.style.boxShadow = ""; }
+}
+
+document.getElementById("album-on").onchange = async (ev) => {
+  busyUntil = Date.now() + 3000;
+  try { paintAlbum(await api("/api/album", { enabled: ev.target.checked })); }
+  catch (e) { document.getElementById("err").textContent = "Error: " + e.message; }
+};
+
+// chip groups: one active button per group
+document.querySelectorAll(".chips:not(.multi)").forEach(g => g.addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  g.querySelectorAll("button").forEach(x => x.classList.toggle("active", x === b));
+}));
+document.querySelectorAll(".chips.multi").forEach(g => g.addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if (b) { b.classList.toggle("active"); saveAlarm(); }
+}));
+const chip = group => document.querySelector(`.chips[data-group="${group}"] button.active`).dataset.v;
+const hhmm = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+// ---- wake-up light ----
+let alarmEditing = 0;   // don't overwrite the form while the user is editing it
+const DAYN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function paintAlarm(a, next, effect) {
+  const running = effect && effect.name === "wakeup";
+  document.getElementById("wake-dot").className = "dot" + (running ? " on" : a.enabled ? " armed" : "");
+  document.getElementById("wake-sub").textContent = running ? "Sunrise in progress"
+    : a.enabled && next ? `Next: ${DAYN[new Date(next * 1000).getDay()]} ${hhmm(next)} · ${a.minutes} min sunrise`
+    : a.enabled ? "On · pick at least one day" : "Off · bulbs fade in like a sunrise before your alarm";
+  const pv = document.getElementById("wake-preview");
+  pv.textContent = running ? "Stop" : "Preview (1 min)";
+  if (Date.now() < alarmEditing) return;
+  document.getElementById("wake-on").checked = a.enabled;
+  document.getElementById("wake-time").value = a.time;
+  document.getElementById("wake-home").checked = a.home_only;
+  document.querySelectorAll("#wake-days button").forEach(b => b.classList.toggle("active", a.days.includes(+b.dataset.v)));
+  document.querySelectorAll('[data-group="wake-min"] button').forEach(b => b.classList.toggle("active", +b.dataset.v === a.minutes));
+}
+async function saveAlarm() {
+  alarmEditing = Date.now() + 4000;
+  const body = {
+    enabled: document.getElementById("wake-on").checked,
+    time: document.getElementById("wake-time").value || "07:00",
+    days: [...document.querySelectorAll("#wake-days button.active")].map(b => +b.dataset.v),
+    minutes: +chip("wake-min"),
+    home_only: document.getElementById("wake-home").checked,
+  };
+  try { const r = await api("/api/alarm", body); paintAlarm(r.alarm, r.next_alarm, null); }
+  catch (e) { document.getElementById("err").textContent = "Error: " + e.message; }
+}
+["wake-on", "wake-time", "wake-home"].forEach(id => document.getElementById(id).addEventListener("change", saveAlarm));
+document.querySelector('[data-group="wake-min"]').addEventListener("click", ev => { if (ev.target.closest("button")) saveAlarm(); });
+document.getElementById("wake-preview").onclick = async () => {
+  const stop = document.getElementById("wake-preview").textContent === "Stop";
+  busyUntil = Date.now() + 3000;
+  try { await api("/api/wakeup", { action: stop ? "stop" : "preview" }); } catch (e) { document.getElementById("err").textContent = "Error: " + e.message; }
+  refresh(true);
+};
+
+function paintSleep(e) {
+  const on = e.name === "sleep";
+  document.getElementById("sleep-dot").classList.toggle("on", on);
+  const go = document.getElementById("sleep-go");
+  go.textContent = on ? "Cancel" : "Start"; go.classList.toggle("stop", on);
+  document.getElementById("sleep-opts").classList.toggle("hidden", on);
+  document.getElementById("sleep-sub").textContent = on ? `Lights dim and switch off at ${hhmm(e.ends_at)}`
+    : (e.name ? `Off · ${e.label} is running` : "Off · lights slowly dim, then switch off");
+}
+document.getElementById("sleep-go").onclick = async () => {
+  busyUntil = Date.now() + 3000;
+  const on = document.getElementById("sleep-go").classList.contains("stop");
+  try { paintSleep(await api("/api/sleep", on ? { action: "cancel" } : { minutes: +chip("sleep-min") })); }
+  catch (e) { document.getElementById("err").textContent = "Error: " + e.message; }
+  setTimeout(() => refresh(true), 1500);
+};
+
+// ---------- now playing ----------
+const PLAY_SVG = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>', PAUSE_SVG = '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+let np = null, npBusy = 0, npSeeking = false, npVolEditing = 0, lastArt = "";
+const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+function npPos() { return !np ? 0 : Math.min(np.duration_ms, np.progress_ms + (np.playing ? Date.now() - np.at : 0)); }
+function paintPlayer(p) {
+  np = p; np.at = Date.now();
+  const show = p.active && !!p.title;
+  document.getElementById("np").classList.toggle("hidden", !show);
+  if (!show) return;
+  if (p.art !== lastArt) {
+    lastArt = p.art;
+    document.getElementById("np-art").src = p.art;
+    document.getElementById("np-bg").style.backgroundImage = `url("${p.art}")`;
+  }
+  document.getElementById("np-link").href = p.link || "#";
+  document.getElementById("np-title").textContent = p.title;
+  document.getElementById("np-artist").textContent = p.artist + (p.album ? " — " + p.album : "");
+  document.getElementById("np-dev").textContent = (p.playing ? "Playing on " : "Paused on ") + p.device;
+  document.getElementById("np-play").innerHTML = p.playing ? PAUSE_SVG : PLAY_SVG;
+  const sh = document.getElementById("np-shuffle"), rp = document.getElementById("np-repeat");
+  sh.classList.toggle("on", p.shuffle); sh.classList.toggle("dim", !p.shuffle);
+  rp.classList.toggle("on", p.repeat !== "off"); rp.classList.toggle("dim", p.repeat === "off");
+  rp.querySelector("sup").textContent = p.repeat === "track" ? "1" : "";
+  document.getElementById("np-volbox").style.display = p.volume < 0 ? "none" : "contents";
+  if (p.volume >= 0 && !(Date.now() < npVolEditing)) document.getElementById("np-vol").value = p.volume;
+  document.querySelectorAll(".np-ctl button, #np-seek, #np-vol").forEach(b => b.disabled = !p.can_control);
+  document.getElementById("np-note").textContent = p.error ? "Spotify: " + p.error
+    : !p.can_control ? "Controls need a new Spotify login (one-time) to allow playback control." : "";
+  tickPlayer();
+}
+function tickPlayer() {
+  if (!np || npSeeking) return;
+  const pos = npPos();
+  document.getElementById("np-pos").textContent = mmss(pos);
+  document.getElementById("np-dur").textContent = mmss(np.duration_ms);
+  document.getElementById("np-seek").value = np.duration_ms ? Math.round(pos / np.duration_ms * 1000) : 0;
+}
+function paintNpAlbum(a, available) {
+  document.getElementById("np-lights").style.display = available ? "" : "none";
+  document.getElementById("np-album").checked = a.enabled;
+  document.getElementById("np-bpm").textContent = a.active && a.bpm ? a.bpm + (a.danceable ? " · dance" : "") : "";
+  const d = document.getElementById("np-disco");
+  // only for fast dance tracks; stays visible while on, so it can be switched off
+  d.classList.toggle("hidden", !(a.active && (a.danceable || a.disco)));
+  d.classList.toggle("on", !!a.disco);
+  d.textContent = a.disco && !a.danceable ? "🪩 Disco · back on the next dance track" : "🪩 Disco";
+  document.getElementById("np-sw").innerHTML = a.active ? (a.colours || []).map(([h, s]) => `<span class="sw" style="background:${hsl(h, s, 80)}"></span>`).join("") : "";
+}
+async function loadPlayer() {
+  if (Date.now() < npBusy) return;
+  try { paintPlayer(await api("/api/player")); } catch (e) {}
+}
+async function playerCmd(action, value) {
+  npBusy = Date.now() + 3000;
+  try { paintPlayer(await api("/api/player", { action, value })); document.getElementById("np-note").textContent = ""; }
+  catch (e) { document.getElementById("np-note").textContent = e.message; }
+  npBusy = 0;
+  setTimeout(loadPlayer, 1500); // track changes take a moment to show up
+}
+document.getElementById("np-play").onclick = () => {
+  playerCmd(np.playing ? "pause" : "play");
+  np.playing = !np.playing; np.progress_ms = npPos(); np.at = Date.now();
+  document.getElementById("np-play").innerHTML = np.playing ? PAUSE_SVG : PLAY_SVG;
+};
+document.getElementById("np-next").onclick = () => playerCmd("next");
+document.getElementById("np-prev").onclick = () => playerCmd("previous");
+document.getElementById("np-shuffle").onclick = () => playerCmd("shuffle", np.shuffle ? 0 : 1);
+document.getElementById("np-repeat").onclick = () => playerCmd("repeat", { off: 1, context: 2, track: 0 }[np.repeat] ?? 0);
+const seek = document.getElementById("np-seek");
+seek.oninput = () => { npSeeking = true; document.getElementById("np-pos").textContent = mmss(seek.value / 1000 * np.duration_ms); };
+seek.onchange = () => { npSeeking = false; const ms = Math.round(seek.value / 1000 * np.duration_ms); np.progress_ms = ms; np.at = Date.now(); playerCmd("seek", ms); };
+const vol = document.getElementById("np-vol");
+vol.oninput = () => { npVolEditing = Date.now() + 3000; };
+vol.onchange = () => { npVolEditing = Date.now() + 3000; playerCmd("volume", +vol.value); };
+document.getElementById("np-disco").onclick = async () => {
+  const on = !document.getElementById("np-disco").classList.contains("on");
+  busyUntil = Date.now() + 3000;
+  try { const a = await api("/api/album", { disco: on }); paintAlbum(a); paintNpAlbum(a, true); } catch (e) {}
+};
+document.getElementById("np-album").onchange = async ev => {
+  busyUntil = Date.now() + 3000;
+  try { paintAlbum(await api("/api/album", { enabled: ev.target.checked })); } catch (e) {}
+  setTimeout(() => refresh(true), 1500);
+};
+setInterval(tickPlayer, 1000);
+setInterval(() => { if (!document.hidden) loadPlayer(); }, 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loadPlayer(); });
+loadPlayer();
+
+function wxIcon(code, day) {
+  if (code <= 1) return day ? "☀️" : "🌙";
+  if (code === 2) return day ? "⛅" : "☁️";
+  if (code === 3) return "☁️";
+  if (code === 45 || code === 48) return "🌫️";
+  if (code >= 95) return "⛈️";
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "🌨️";
+  if ((code >= 51 && code <= 57) || (code >= 80 && code <= 82)) return "🌦️";
+  return "🌧️";
+}
+let wxEditing = 0;
+function paintWeather(w, dark) {
+  const n = w.now;
+  document.getElementById("wx-dot").classList.toggle("on", dark);
+  document.getElementById("wx-now").textContent = n
+    ? `${wxIcon(n.code, n.day)} ${Math.round(n.temp)}° · ${n.desc}${n.day ? ` · ${n.rad} W/m² sunlight` : ""}` : "Weather";
+  let sub = w.error && !n ? "Forecast unavailable: " + w.error
+    : dark ? "Dark outside: lights are useful now"
+    : w.dark_from ? `Lights needed from about ${hhmm(w.dark_from)}` : "Bright enough for the next hours";
+  if (w.settings.auto_on && !dark && w.dark_from) sub += " · they'll switch on if you're home";
+  document.getElementById("wx-sub").textContent = sub;
+  document.getElementById("wx-hours").innerHTML = (w.hours || []).map(h =>
+    `<div class="${h.dark ? "dk" : ""}">${new Date(h.t * 1000).getHours()}h<b>${wxIcon(h.code, h.day)}</b>${Math.round(h.temp)}°${h.rain >= 0.1 ? `<br>${h.rain.toFixed(1)}mm` : ""}</div>`).join("");
+  if (Date.now() < wxEditing) return;
+  document.getElementById("wx-weather").checked = w.settings.weather;
+  document.getElementById("wx-auto").checked = w.settings.auto_on;
+  document.getElementById("wx-bio").checked = w.settings.biorhythm;
+  document.getElementById("wx-cold").checked = w.settings.cold_warm;
+  document.getElementById("wx-bio-now").textContent = w.bio_ct ? `· now ${w.bio_ct} K, ${w.bio_bri}%` : "";
+  document.getElementById("bio-btn").style.display = w.settings.biorhythm ? "" : "none";
+  document.getElementById("bio-btn-v").textContent = `${w.bio_ct} K · ${w.bio_bri}%`;
+  document.getElementById("wx-pt").value = w.settings.sun_point;
+  paintSunPoint(w.settings.sun_point, w.clear_at, w.lux);
+}
+function sunPointText(p) {
+  const a = Math.abs(p);
+  return p === 0 ? "at sunset" : p > 0 ? `sun ${a}° above the horizon` : `sun ${a}° below the horizon` + (p <= -6 ? " (end of twilight)" : "");
+}
+let wxClearAt = 0, wxLux = 0;
+function paintSunPoint(p, clearAt, lux) {
+  if (clearAt !== undefined) wxClearAt = clearAt;
+  if (lux !== undefined) wxLux = lux;
+  document.getElementById("wx-pt-label").textContent = sunPointText(+p) + (wxClearAt && p == document.getElementById("wx-pt").value ? ` · clear evening today: ${hhmm(wxClearAt)}` : "");
+  document.getElementById("wx-cal").textContent = `It's dark enough now: use this (${wxLux >= 1000 ? Math.round(wxLux / 1000) + " klx" : Math.round(wxLux) + " lx"} outside)`;
+}
+const wxPt = document.getElementById("wx-pt");
+wxPt.oninput = () => { wxEditing = Date.now() + 4000; wxClearAt = 0; paintSunPoint(+wxPt.value); };
+wxPt.onchange = () => saveDaylight({ sun_point: +wxPt.value });
+document.getElementById("wx-cal").onclick = () => saveDaylight({ calibrate: true });
+async function saveDaylight(body) {
+  wxEditing = Date.now() + 4000;
+  try { await api("/api/daylight", body); } catch (e) { document.getElementById("err").textContent = "Error: " + e.message; }
+  setTimeout(() => refresh(true), 500);
+}
+document.getElementById("wx-weather").onchange = ev => saveDaylight({ weather: ev.target.checked });
+document.getElementById("wx-auto").onchange = ev => saveDaylight({ auto_on: ev.target.checked });
+document.getElementById("wx-bio").onchange = ev => saveDaylight({ biorhythm: ev.target.checked });
+document.getElementById("wx-cold").onchange = ev => saveDaylight({ cold_warm: ev.target.checked });
+
+function paintNtfy(n) {
+  document.getElementById("ntfy-h").classList.toggle("hidden", !n.configured);
+  document.getElementById("ntfy").classList.toggle("hidden", !n.configured);
+  if (!n.configured) return;
+  document.getElementById("ntfy-on").checked = n.left_alert;
+  document.getElementById("ntfy-dot").classList.toggle("on", n.left_alert);
+  document.getElementById("ntfy-topic").textContent = n.topic;
+}
+document.getElementById("ntfy-on").onchange = async ev => {
+  try { await api("/api/notify", { left_alert: ev.target.checked }); } catch (e) { document.getElementById("err").textContent = "Error: " + e.message; }
+  refresh(true);
+};
+document.getElementById("ntfy-copy").onclick = () => {
+  const t = document.getElementById("ntfy-topic").textContent;
+  const ta = Object.assign(document.createElement("textarea"), { value: t }); // works on http pages too
+  document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+  document.getElementById("ntfy-copy").textContent = "Copied";
+  setTimeout(() => document.getElementById("ntfy-copy").textContent = "Copy", 1500);
+};
+document.getElementById("ntfy-test").onclick = async () => {
+  const b = document.getElementById("ntfy-test");
+  try { await api("/api/notify", { action: "test" }); b.textContent = "Sent: check your phone"; }
+  catch (e) { b.textContent = "Couldn't send"; document.getElementById("err").textContent = "Error: " + e.message; }
+  setTimeout(() => b.textContent = "Send test alert", 3000);
+};
+
+// ---- activity ----
+let actShown = 12, actItems = [];
+function when(t) {
+  const d = new Date(t * 1000), now = new Date();
+  const yest = new Date(now); yest.setDate(now.getDate() - 1);
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return time;
+  if (d.toDateString() === yest.toDateString()) return "Yest. " + time;
+  return d.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + time;
+}
+function paintActivity() {
+  const ol = document.getElementById("act-list");
+  ol.replaceChildren(...actItems.slice(0, actShown).map(a => {
+    const li = document.createElement("li");
+    const t = document.createElement("time"); t.textContent = when(a.t);
+    const m = document.createElement("span"); m.textContent = a.msg;
+    li.append(t, m); return li;
+  }));
+  if (!actItems.length) ol.innerHTML = '<li><span class="sub">Nothing yet</span></li>';
+  document.getElementById("act-more").classList.toggle("hidden", actItems.length <= actShown);
+}
+async function loadActivity() { try { actItems = await api("/api/activity"); paintActivity(); } catch (e) {} }
+document.getElementById("act-more").onclick = () => { actShown += 30; paintActivity(); };
+
+function paintEffect(e) {
+  paintSleep(e);
+  document.getElementById("screen-dot").classList.toggle("on", e.name === "screen");
+  document.getElementById("screen-sub").textContent = e.name === "screen" ? "Running · following your screen"
+    : "Bulbs take the colours of your computer screen · open on the laptop";
+  const fireOn = e.name === "fireplace";
+  document.getElementById("fire-dot").classList.toggle("on", fireOn);
+  const go = document.getElementById("fire-go");
+  go.textContent = fireOn ? "Stop" : "Start";
+  go.classList.toggle("stop", fireOn);
+  document.getElementById("fire-opts").classList.toggle("hidden", fireOn);
+  document.getElementById("fire-sub").textContent = fireOn
+    ? (e.ends_at ? `Burning · out at ${hhmm(e.ends_at)}` : "Burning until you stop it")
+    : (e.name ? `Off · ${e.label} is running` : "Off · lights flicker like a real fire");
+}
+
+document.getElementById("fire-go").onclick = async () => {
+  busyUntil = Date.now() + 3000;
+  const running = document.getElementById("fire-go").classList.contains("stop");
+  try {
+    paintEffect(await api("/api/fireplace", running ? { action: "stop" }
+      : { action: "start", style: chip("fire-style"), minutes: +chip("fire-min") }));
+  } catch (e) { document.getElementById("err").textContent = "Error: " + e.message; }
+  setTimeout(() => refresh(true), 1500);
+};
+
+refresh(true);
+// every 2 s while lights are animating (album, scenes, screen sync), else every 10 s
+let lastRefresh = 0, animating = false, lastActivity = 0, fadeEditing = 0;
+
+// ---------- pomodoro ----------
+let pomoS = null;
+function paintPomo(p) {
+  pomoS = p;
+  const on = p.running, brk = on && p.phase !== "work";
+  document.getElementById("pomo").classList.toggle("break", brk);
+  const dot = document.getElementById("pomo-dot");
+  dot.classList.toggle("work", on && !brk); dot.classList.toggle("break", brk);
+  const go = document.getElementById("pomo-go");
+  go.textContent = on ? "Stop" : "Start"; go.classList.toggle("stop", on);
+  document.getElementById("pomo-opts").classList.toggle("hidden", on);
+  document.getElementById("pomo-run").classList.toggle("hidden", !on);
+  document.getElementById("pomo-sub").textContent = on
+    ? `${{ work: "Working", break: "Break", "long break": "Long break" }[p.phase] || ""} · round ${p.round}${p.rounds ? " of " + p.rounds : ""}${p.lights ? "" : " · lights unchanged (daylight)"}`
+    : "Bright light while you work, green on breaks (after dark) · red flash when time's up";
+  if (!on) document.getElementById("pomo-notify").checked = p.notify;
+  tickPomo();
+}
+function tickPomo() {
+  if (!pomoS || !pomoS.running || !pomoS.ends_at) return;
+  const left = Math.max(0, pomoS.ends_at - Date.now() / 1000);
+  const total = (pomoS.phase === "work" ? pomoS.work : pomoS.phase === "break" ? pomoS.break : Math.max(pomoS.break * 3, 15)) * 60;
+  document.getElementById("pomo-clock").textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`;
+  document.getElementById("pomo-fill").style.width = `${100 * (1 - left / total)}%`;
+  if (left <= 0) setTimeout(() => refresh(true), 1500);
+}
+setInterval(tickPomo, 1000);
+document.getElementById("pomo-go").onclick = async () => {
+  busyUntil = Date.now() + 3000;
+  const on = document.getElementById("pomo-go").classList.contains("stop");
+  try {
+    paintPomo(await api("/api/pomodoro", on ? { action: "stop" } : { action: "start", work: +chip("pomo-work"), break: +chip("pomo-break"),
+      rounds: +chip("pomo-rounds"), notify: document.getElementById("pomo-notify").checked }));
+  } catch (e) { document.getElementById("err").textContent = "Error: " + e.message; }
+  setTimeout(() => refresh(true), 1500);
+};
+document.getElementById("pomo-skip").onclick = async () => {
+  try { paintPomo(await api("/api/pomodoro", { action: "skip" })); } catch (e) {}
+  setTimeout(() => refresh(true), 2500);
+};
+document.querySelector('.chips[data-group="fade"]').addEventListener("click", ev => {
+  if (!ev.target.dataset.v) return;
+  fadeEditing = Date.now() + 4000;
+  setTimeout(() => api("/api/fade", { seconds: +chip("fade") }).catch(e => document.getElementById("err").textContent = "Error: " + e.message), 0);
+});
+setInterval(() => {
+  if (document.hidden || Date.now() - lastRefresh < (animating ? 1800 : 9800)) return;
+  refresh(false);
+}, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(true); });
+</script>
+</body>
+</html>

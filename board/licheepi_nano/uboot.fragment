@@ -1,0 +1,8 @@
+CONFIG_USE_BOOTARGS=y
+CONFIG_BOOTARGS="root=/dev/mmcblk0p2 rw rootwait rootfstype=ext4 console=tty0 console=ttyS0,115200 panic=5"
+CONFIG_BOOTCOMMAND="mmc dev 0; mmc rescan; load mmc 0:1 0x80008000 /boot/zImage; load mmc 0:1 0x80C00000 /boot/suniv-f1c100s-licheepi-nano.dtb; bootz 0x80008000 - 0x80C00000"
+# Only the word "stop" interrupts autoboot: an unpowered/unenumerated USB-serial adapter
+# puts noise on RX, which would otherwise halt boot at the U-Boot prompt.
+CONFIG_AUTOBOOT_KEYED=y
+CONFIG_AUTOBOOT_PROMPT="Autoboot in %d seconds, type 'stop' to abort\n"
+CONFIG_AUTOBOOT_STOP_STR="stop"

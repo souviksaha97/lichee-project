@@ -1,0 +1,30 @@
+#!/bin/sh
+# First boot: grow the root partition (mmcblk0p2) to fill the SD card, reboot, then grow ext4.
+DISK=/dev/mmcblk0
+PART=2
+STAGE=/etc/.rootfs-expand
+
+[ "$1" = "start" ] || exit 0
+[ -f "$STAGE.done" ] && exit 0
+
+if [ ! -f "$STAGE.grown" ]; then
+    start=$(cat /sys/block/mmcblk0/mmcblk0p$PART/start)
+    psize=$(cat /sys/block/mmcblk0/mmcblk0p$PART/size)
+    dsize=$(cat /sys/block/mmcblk0/size)
+    if [ $((start + psize)) -ge $((dsize - 2048)) ]; then
+        touch "$STAGE.grown"            # already fills the card
+    else
+        echo "expand-rootfs: growing partition $PART (start $start) to end of card"
+        # Delete and recreate p2 at the same start sector; data is untouched.
+        printf 'd\n%s\nn\np\n%s\n%s\n\nw\n' $PART $PART $start | fdisk -u $DISK >/dev/null 2>&1
+        touch "$STAGE.grown"
+        sync
+        echo "expand-rootfs: rebooting to pick up new partition table"
+        reboot -f
+    fi
+fi
+
+echo "expand-rootfs: growing filesystem"
+if resize2fs ${DISK}p$PART; then
+    touch "$STAGE.done"
+fi

@@ -1,0 +1,13 @@
+Force USB OTG port into host mode (ID-pin detection does not switch it with an OTG adapter)
+
+--- a/arch/arm/boot/dts/allwinner/suniv-f1c100s-licheepi-nano.dts	2026-12-04 12:00:41.005318393 +0100
++++ b/arch/arm/boot/dts/allwinner/suniv-f1c100s-licheepi-nano.dts	2026-12-04 12:00:41.006180179 +0100
+@@ -63,7 +63,7 @@
+ };
+ 
+ &usb_otg {
+-	dr_mode = "otg";
++	dr_mode = "host";
+ 	status = "okay";
+ };
+ 

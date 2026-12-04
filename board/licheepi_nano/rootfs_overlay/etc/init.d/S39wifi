@@ -1,0 +1,11 @@
+#!/bin/sh
+# Join WiFi with /etc/wpa_supplicant.conf (not shipped in the image: it holds the WiFi password).
+CONF=/etc/wpa_supplicant.conf
+case "$1" in
+  start)
+    [ -f $CONF ] || { echo "wifi: $CONF missing, skipping"; exit 0; }
+    ip link set wlan0 up
+    wpa_supplicant -B -i wlan0 -c $CONF
+    udhcpc -b -S -i wlan0 ;;
+  stop) killall udhcpc wpa_supplicant 2>/dev/null ;;
+esac

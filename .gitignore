@@ -1,0 +1,9 @@
+# build output
+/presence-lights
+*.bin
+# never commit secrets / runtime state from the board
+presence-lights.json
+spotify.json
+*-settings.json
+*.pem
+wpa_supplicant.conf

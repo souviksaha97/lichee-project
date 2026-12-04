@@ -1,0 +1,14 @@
+#!/bin/sh
+# 16 MB swap file on the SD card. With only ~20 MB of RAM, idle memory can be swapped out
+# instead of the kernel dropping (and re-reading from the card) program code that is in use.
+SWAP=/swapfile
+case "$1" in
+  start)
+    if [ ! -f $SWAP ]; then
+      dd if=/dev/zero of=$SWAP bs=1M count=16 2>/dev/null && chmod 600 $SWAP && mkswap $SWAP >/dev/null
+    fi
+    swapon $SWAP && echo "swap on"
+    echo 40 > /proc/sys/vm/swappiness
+    ;;
+  stop) swapoff $SWAP ;;
+esac

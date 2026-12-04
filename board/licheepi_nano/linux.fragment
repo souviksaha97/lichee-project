@@ -1,0 +1,75 @@
+# WiFi: RTL8XXXU USB support for F1C100S
+CONFIG_NET=y
+CONFIG_WIRELESS=y
+CONFIG_CFG80211=y
+CONFIG_MAC80211=y
+CONFIG_WLAN=y
+CONFIG_WLAN_VENDOR_REALTEK=y
+CONFIG_RTL8XXXU=y
+
+# Keep storage/filesystem
+CONFIG_MTD=y
+CONFIG_MTD_BLOCK=y
+CONFIG_MTD_SPI_NOR=y
+# CONFIG_MTD_SPI_NOR_USE_4K_SECTORS is not set
+CONFIG_MTD_CMDLINE_PARTS=y
+CONFIG_JFFS2_FS=y
+
+# USB/device support (required by RTL8XXXU)
+CONFIG_USB=y
+CONFIG_USB_SUPPORT=y
+
+# Keep existing settings
+CONFIG_UEVENT_HELPER=y
+# CONFIG_DRM is not set
+# CONFIG_CMA is not set
+# CONFIG_ARCH_MULTI_V7 is not set
+
+# ---- Slim down for 32 MB RAM (the kernel image lives in RAM) ----
+# 4 MB page blocks made the kernel keep a whole 4 MB block as an atomic reserve (~20% of RAM).
+# Order 7 = 512 KB blocks; nothing on this board needs bigger contiguous allocations.
+CONFIG_ARCH_FORCE_MAX_ORDER=7
+# Not present on this board / not used
+# CONFIG_SOUND is not set
+# CONFIG_MEDIA_SUPPORT is not set
+# CONFIG_RC_CORE is not set
+# CONFIG_CAN is not set
+# CONFIG_SCSI is not set
+# CONFIG_ATA is not set
+# CONFIG_USB_EHCI_HCD is not set
+# CONFIG_USB_OHCI_HCD is not set
+# CONFIG_USB_GADGET is not set
+# CONFIG_NFS_FS is not set
+# CONFIG_ROOT_NFS is not set
+# CONFIG_JFFS2_FS is not set
+# CONFIG_STAGING is not set
+# CONFIG_IIO is not set
+# CONFIG_HID is not set
+# CONFIG_ETHERNET is not set
+# CONFIG_VT is not set
+# CONFIG_WLAN_VENDOR_ADMTEK is not set
+# CONFIG_WLAN_VENDOR_ATH is not set
+# CONFIG_WLAN_VENDOR_ATMEL is not set
+# CONFIG_WLAN_VENDOR_BROADCOM is not set
+# CONFIG_WLAN_VENDOR_CISCO is not set
+# CONFIG_WLAN_VENDOR_INTEL is not set
+# CONFIG_WLAN_VENDOR_INTERSIL is not set
+# CONFIG_WLAN_VENDOR_MARVELL is not set
+# CONFIG_WLAN_VENDOR_MEDIATEK is not set
+# CONFIG_WLAN_VENDOR_MICROCHIP is not set
+# CONFIG_WLAN_VENDOR_PURELIFI is not set
+# CONFIG_WLAN_VENDOR_RALINK is not set
+# CONFIG_WLAN_VENDOR_RSI is not set
+# CONFIG_WLAN_VENDOR_SILABS is not set
+# CONFIG_WLAN_VENDOR_ST is not set
+# CONFIG_WLAN_VENDOR_TI is not set
+# CONFIG_WLAN_VENDOR_ZYDAS is not set
+# CONFIG_WLAN_VENDOR_QUANTENNA is not set
+# Debug features that cost RAM
+# CONFIG_DEBUG_FS is not set
+# CONFIG_DEBUG_BUGVERBOSE is not set
+# CONFIG_SLUB_DEBUG is not set
+# CONFIG_KALLSYMS is not set
+# CONFIG_PERF_EVENTS is not set
+# CONFIG_CGROUPS is not set
+# CONFIG_NAMESPACES is not set

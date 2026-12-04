@@ -1,0 +1,25 @@
+#!/bin/sh
+# Tapo lights automation + web UI. Needs /etc/presence-lights.json (not shipped: holds Tapo credentials).
+# Runs under a small loop that restarts it if it ever dies (e.g. killed when memory runs out).
+DAEMON=/usr/bin/presence-lights
+CONF=/etc/presence-lights.json
+PIDFILE=/var/run/presence-lights.pid
+LOG=/var/log/presence-lights.log
+case "$1" in
+  start)
+    [ -f $CONF ] || { echo "presence-lights: $CONF missing, skipping"; exit 0; }
+    # Go's runtime reserves address space up front; the default heuristic refuses it on 20 MB RAM.
+    echo 1 > /proc/sys/vm/overcommit_memory
+    printf "Starting presence-lights: "
+    # GOGC/GOMEMLIMIT: collect garbage early, the board has ~20 MB in total
+    GOGC=50 GOMEMLIMIT=6MiB start-stop-daemon -S -b -m -p $PIDFILE -x /bin/sh -- -c \
+      "while :; do $DAEMON -config $CONF >> $LOG 2>&1; echo \"\$(date '+%Y/%m/%d %H:%M:%S') exited (\$?), restarting in 5 s\" >> $LOG; sleep 5; done"
+    echo OK ;;
+  stop)
+    printf "Stopping presence-lights: "
+    start-stop-daemon -K -q -p $PIDFILE; rm -f $PIDFILE
+    killall -q presence-lights
+    echo OK ;;
+  restart) $0 stop; sleep 1; $0 start ;;
+  *) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac
