@@ -1,0 +1,29 @@
+From: Lichee lights <noreply@localhost>
+Subject: [PATCH] ARM: dts: suniv: licheepi-nano: enable I2C0 on PE11/PE12
+
+For an SSD1306 OLED display (and later sensors) on the pin header.
+---
+--- a/arch/arm/boot/dts/allwinner/suniv-f1c100s-licheepi-nano.dts
++++ b/arch/arm/boot/dts/allwinner/suniv-f1c100s-licheepi-nano.dts
+@@ -30,6 +30,21 @@
+ 	};
+ };
+ 
++&i2c0 {
++	/* PE11 = SCK, PE12 = SDA: on the board's pin header, free of UART0 and the LCD lines */
++	pinctrl-names = "default";
++	pinctrl-0 = <&i2c0_pe_pins>;
++	clock-frequency = <400000>;
++	status = "okay";
++};
++
++&pio {
++	i2c0_pe_pins: i2c0-pe-pins {
++		pins = "PE11", "PE12";
++		function = "i2c0";
++	};
++};
++
+ &mmc0 {
+ 	broken-cd;
+ 	bus-width = <4>;

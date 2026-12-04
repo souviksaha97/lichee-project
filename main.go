@@ -51,6 +51,8 @@ type Config struct {
 	NtfyServer    string   `json:"ntfy_server"`    // default https://ntfy.sh
 	NtfyTopic     string   `json:"ntfy_topic"`     // alerts to the phone
 	NtfyCmdTopic  string   `json:"ntfy_cmd_topic"` // buttons in alerts publish commands here
+	OLEDBus       string   `json:"oled_bus"`       // SSD1306 display, default /dev/i2c-0
+	OLEDAddr      int      `json:"oled_addr"`      // default 0x3C (60)
 }
 
 func loadConfig(path string) Config {
@@ -290,6 +292,17 @@ func main() {
 	log.SetFlags(log.Ldate | log.Ltime)
 	c := loadConfig(*cfgPath)
 
+	// The display starts first so it can show the boot checklist (only for the real service).
+	var pool *bulbPool
+	if *test == "" {
+		initTimezone(c.Timezone)
+		settings.load(c.SettingsFile)
+		presence.set(true, time.Now())
+		pool = newPool(c)
+		go runDisplay(c, pool)
+		go runBootChecks(c, pool)
+	}
+
 	// The board boots at 1970: get real time before trusting sun calculations.
 	for time.Now().Year() < 2024 {
 		if err := syncClock(c.NTPServer); err != nil {
@@ -316,13 +329,10 @@ func main() {
 	lastSeen := time.Now()
 	log.Printf("started; phone %s, assuming present", c.PhoneIP)
 	presence.set(present, lastSeen)
-	initTimezone(c.Timezone)
-	settings.load(c.SettingsFile)
 	if c.ActivityFile != "" {
 		os.MkdirAll(filepath.Dir(c.ActivityFile), 0755)
 		activity.load(c.ActivityFile)
 	}
-	pool := newPool(c)
 	notif = newNotifier(c)
 	go notif.listen(pool)
 	startWeb(c, pool)
@@ -343,6 +353,7 @@ func main() {
 			}
 		}
 		if c.Gateway != "" && !reachable(c) {
+			setNetUp(false)
 			linkDown++
 			log.Printf("router %s unreachable (%d), skipping check", c.Gateway, linkDown)
 			// rtl8188eu + musb can wedge under load; a reboot is the only reliable recovery.
@@ -353,6 +364,7 @@ func main() {
 			continue
 		}
 		linkDown = 0
+		setNetUp(true)
 		seen := phonePresent(c)
 		if seen {
 			lastSeen = time.Now()
@@ -361,6 +373,7 @@ func main() {
 		case seen && !present:
 			present = true
 			if dark, why := darkNow(c); dark {
+				setMood("happy", 10*time.Second)
 				activity.logf("You arrived, it's dark (%s): lights on", why)
 				if fadeDuration() > 0 {
 					fadePower(pool, c, c.Bulbs, true, nil)
@@ -368,11 +381,13 @@ func main() {
 					setAll(c, true)
 				}
 			} else {
+				setMood("happy", 10*time.Second)
 				activity.logf("You arrived (daylight, lights unchanged)")
 			}
 		case !seen && present && time.Since(lastSeen) > away:
 			present = false
 			activity.logf("You left: lights off")
+			setMood("sad", 8*time.Second)
 			effects.stop(pool, false)
 			album.dropAll()
 			dropAutoLights()

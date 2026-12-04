@@ -51,6 +51,7 @@ func runSunrise(ctx context.Context, pool *bulbPool, c Config, dur time.Duration
 
 func startWakeup(pool *bulbPool, c Config, dur time.Duration, why string) {
 	activity.logf("Wake-up light started (%s)", why)
+	setMood("wake", 5*time.Second)
 	effects.start(pool, c, "wakeup", "Wake-up light", dur, func(ctx context.Context) bool {
 		runSunrise(ctx, pool, c, dur)
 		if ctx.Err() == nil {

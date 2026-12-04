@@ -48,6 +48,16 @@ func (p *playerCache) get(maxAge time.Duration) (nowPlaying, error) {
 	return p.st, p.err
 }
 
+// peek returns the cached state without asking Spotify (for the display).
+func (p *playerCache) peek(maxAge time.Duration) (nowPlaying, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.sp == nil || p.err != nil || time.Since(p.at) > maxAge {
+		return nowPlaying{}, false
+	}
+	return p.st, true
+}
+
 func (p *playerCache) canControl() bool {
 	p.mu.Lock()
 	sp := p.sp

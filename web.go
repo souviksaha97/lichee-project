@@ -615,6 +615,14 @@ func startWeb(c Config, pool *bulbPool) {
 				log.Printf("web: bulb %s: %v", b, err)
 			}
 		}
+		if on, ok := params["device_on"].(bool); ok && !on {
+			for _, b := range targets {
+				if isBulb[b] {
+					setMood("sad", 6*time.Second) // lights off: the display looks sad for a moment
+					break
+				}
+			}
+		}
 		if len(fadeHosts) > 0 {
 			fadePower(pool, c, fadeHosts, params["device_on"].(bool), nil)
 		}
@@ -664,6 +672,24 @@ func startWeb(c Config, pool *bulbPool) {
 			effects.stop(pool, false) // a scene had the bulbs: end it, don't restore
 		}
 		bioReset(pool, c)
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+
+	// POST /api/mood {"mood":"happy|sad|sleep|wake"}: preview an expression on the display
+	mux.HandleFunc("/api/mood", auth(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Mood string `json:"mood"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 256)).Decode(&req) != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		d := map[string]time.Duration{"happy": 8 * time.Second, "sad": 8 * time.Second, "sleep": 8 * time.Second, "wake": 6 * time.Second}[req.Mood]
+		if d == 0 {
+			http.Error(w, "unknown mood", http.StatusBadRequest)
+			return
+		}
+		setMood(req.Mood, d)
 		writeJSON(w, map[string]any{"ok": true})
 	}))
 

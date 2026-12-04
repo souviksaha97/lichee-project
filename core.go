@@ -53,6 +53,7 @@ type Settings struct {
 	LeftAlert bool                `json:"left_alert"` // notify when leaving with plugs on
 	Daylight  DaylightSettings    `json:"daylight"`
 	Fade      FadeSettings        `json:"fade"`
+	Display   DisplaySettings     `json:"display"`
 }
 
 type settingsStore struct {
@@ -70,6 +71,7 @@ func (st *settingsStore) load(path string) {
 		PlugRules: map[string]PlugRule{},
 		LeftAlert: true,
 		Fade:      FadeSettings{Seconds: 2},
+		Display:   DisplaySettings{On: true, Face: true},
 		Daylight:  DaylightSettings{Weather: true, SunPoint: -2, AutoOn: true, Biorhythm: true, ColdWarm: true},
 	}
 	if b, err := os.ReadFile(path); err == nil {

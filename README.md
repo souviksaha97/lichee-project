@@ -47,6 +47,13 @@ self-signed certificate warning once).
 - **Phone alerts** via ntfy (app → subscribe to the topic shown on the web page): "you left,
   Globe is still on" with buttons that switch it off from anywhere.
 - **Activity** list on the web page.
+- **OLED display** (SSD1306 128×64 on I2C: SCL → PE11, SDA → PE12, VCC → 3.3V): big clock
+  with date and animated weather icon, Pomodoro countdown, now playing with a tempo-synced
+  equaliser, and a face with moods — happy when you come home, sad when lights go off or you
+  leave, asleep at night with the lights off, a waking-up stretch, dancing under a disco ball
+  in disco mode, and reading a book (work) or sipping a mug (break) during a Pomodoro.
+  Off while you're away, dimmed 22:00–07:00. Preview an expression:
+  `curl -XPOST -d '{"mood":"happy"}' http://<board>/api/mood` (happy, sad, sleep, wake).
 
 ## Files on the board
 
@@ -136,7 +143,7 @@ vendored in `vendor/`, so no network is needed for it.
 
 ## Building everything from scratch
 
-Steps for a clean Buildroot 2024.02.13 checkout on Ubuntu. The first build takes 30–60 min and
+Tested from a clean Buildroot 2024.02.13 checkout on Ubuntu (12 cores: 25 min). The first build takes 30–60 min and
 about 10 GB of disk; later builds only redo what changed.
 
 ### 1. Install the tools
