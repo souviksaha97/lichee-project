@@ -1,0 +1,1 @@
+source "$BR2_EXTERNAL_LICHEE_LIGHTS_PATH/package/presence-lights/Config.in"

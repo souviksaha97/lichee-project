@@ -1,0 +1,7 @@
+config BR2_PACKAGE_PRESENCE_LIGHTS
+	bool "presence-lights"
+	help
+	  Tapo bulb/plug automation and web UI (the Go program in this
+	  repository). Built with the Go toolchain installed on the build
+	  machine (see go.mod for the version); dependencies are vendored,
+	  so the build needs no network.

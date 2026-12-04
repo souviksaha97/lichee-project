@@ -7,3 +7,4 @@ spotify.json
 *-settings.json
 *.pem
 wpa_supplicant.conf
+/buildroot/board/licheepi_nano/rootfs_overlay/usr/bin/presence-lights

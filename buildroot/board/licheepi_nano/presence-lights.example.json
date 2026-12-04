@@ -1,0 +1,19 @@
+{
+  "phone_ip": "192.168.178.96",
+  "bulbs": ["192.168.178.142", "192.168.178.128"],
+  "plugs": ["192.168.178.161", "192.168.178.162"],
+  "username": "TAPO_ACCOUNT_EMAIL",
+  "password": "TAPO_ACCOUNT_PASSWORD",
+  "lat": 49.01,
+  "lon": 8.40,
+  "timezone": "Europe/Berlin",
+  "away_minutes": 15,
+  "check_seconds": 30,
+  "gateway": "192.168.178.1",
+  "web_addr": ":80",
+  "web_password": "",
+  "spotify_file": "/etc/spotify.json",
+  "ntfy_server": "https://ntfy.sh",
+  "ntfy_topic": "PICK-A-LONG-RANDOM-TOPIC",
+  "ntfy_cmd_topic": "PICK-ANOTHER-LONG-RANDOM-TOPIC"
+}

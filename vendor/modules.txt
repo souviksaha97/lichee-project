@@ -1,0 +1,4 @@
+# golang.org/x/crypto/x509roots/fallback v0.0.0-20261202032733-168022f7de66
+## explicit; go 1.26.0
+golang.org/x/crypto/x509roots/fallback
+golang.org/x/crypto/x509roots/fallback/bundle

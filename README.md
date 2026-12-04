@@ -106,24 +106,135 @@ ssh root@192.168.178.110 'chmod 600 /etc/spotify.json; /etc/init.d/S60presence-l
 
 ## Buildroot (OS image)
 
-`~/Personal/buildroot` (Buildroot 2024.02), `make sipeed_licheepi_nano_defconfig`-based.
-Board files in `board/sipeed/licheepi_nano/` (a copy is kept in this repo under
-`board/licheepi_nano/`; copy it back into Buildroot to rebuild):
+The `buildroot/` folder of this repo is a Buildroot **external tree**: it holds everything
+this board needs on top of stock Buildroot 2024.02.13, and Buildroot builds the whole SD card
+image from it — kernel, U-Boot, system and the lights program — with one `make`.
 
-- `linux.fragment` — RTL8XXXU WiFi, plus a **slimmed kernel**: unused drivers removed and
-  `ARCH_FORCE_MAX_ORDER=7`. With the default (10) the kernel used 4 MB page blocks and kept a
-  whole block as an atomic reserve; the program's code kept being evicted and re-read from the
-  SD card (50% iowait, OOM kills). Slim kernel: 23.3 MB usable instead of 20.1 MB.
-- `patches/linux/0001-licheepi-nano-usb-host-mode.patch` — USB port forced to host mode
-  (otherwise the WiFi dongle is never detected).
-- `uboot.fragment` — autoboot only stops on typing `stop` (noise on a loose USB-serial
-  adapter used to halt boot).
-- `post-build.sh` — dhcpcd ignores wlan0 (udhcpc in `S39wifi` handles it).
-- `rootfs_overlay/` — init scripts and the program binary.
+```
+buildroot/
+  external.desc, external.mk, Config.in     # makes it an external tree ("LICHEE_LIGHTS")
+  configs/licheepi_nano_lights_defconfig     # the Buildroot configuration
+  package/presence-lights/                   # builds the Go program from this repo
+  board/licheepi_nano/
+    linux.fragment        # WiFi driver + slimmed kernel (see below)
+    uboot.fragment        # boot command; autoboot only stops on typing "stop"
+    patches/linux/        # USB port forced to host mode (else the WiFi dongle is never seen)
+    genimage.cfg          # SD card layout: U-Boot @8K, FAT boot 16M, ext4 root
+    post-build.sh         # kernel + dtb into the boot folder, wpa_supplicant sample removed
+    rootfs_overlay/       # init scripts: swap, root partition growth, WiFi, the program
+    *.example.*           # templates for the secret config files
+```
 
-Kernel: `make linux-rebuild`, then copy `output/build/linux-6.5.9/arch/arm/boot/zImage` to
-the boot partition (`mount /dev/mmcblk0p1 /mnt/boot` on the board → `/mnt/boot/boot/zImage`).
-The previous kernel is kept as `boot/zImage.old`. Full image: `make` → `output/images/sdcard.img`.
+Kernel notes (`linux.fragment`): unused drivers removed and `ARCH_FORCE_MAX_ORDER=7`. With the
+default (10) the kernel used 4 MB page blocks and kept a whole block as an atomic reserve; the
+program's code kept being evicted and re-read from the SD card (50% iowait, OOM kills). Slim
+kernel: 23.3 MB usable instead of 20.1 MB.
+
+The Go program is built by the `presence-lights` package with the **Go installed on the
+build machine** (Buildroot's own Go 1.22 is older than `go.mod` needs). Its one dependency is
+vendored in `vendor/`, so no network is needed for it.
+
+## Building everything from scratch
+
+Steps for a clean Buildroot 2024.02.13 checkout on Ubuntu. The first build takes 30–60 min and
+about 10 GB of disk; later builds only redo what changed.
+
+### 1. Install the tools
+
+```sh
+sudo apt install build-essential git rsync bc cpio unzip wget file python3 perl patch \
+  gzip bzip2 tar findutils diffutils libncurses-dev
+```
+
+Go, the version in `go.mod` or newer, from https://go.dev/dl/:
+
+```sh
+mkdir -p ~/.local && tar -C ~/.local -xzf go*.linux-amd64.tar.gz   # → ~/.local/go
+export PATH=$HOME/.local/go/bin:$PATH && go version
+```
+
+### 2. Get the sources
+
+```sh
+git clone git@github.com:souviksaha97/lichee-project.git ~/lichee-project
+git clone https://gitlab.com/buildroot.org/buildroot.git -b 2024.02.13 ~/buildroot
+```
+
+### 3. Configure
+
+```sh
+cd ~/buildroot
+make BR2_EXTERNAL=~/lichee-project/buildroot licheepi_nano_lights_defconfig
+```
+
+Buildroot remembers the external tree from now on (no need to pass `BR2_EXTERNAL` again).
+
+Set the root password: `make menuconfig` → *System configuration* → *Root password*
+(the defconfig has the placeholder `CHANGE_ME`; don't commit the real one).
+
+### 4. Build
+
+```sh
+make
+```
+
+Result: `output/images/sdcard.img` (about 145 MB).
+
+### 5. Write it to the SD card
+
+Find the card: `lsblk` before and after inserting it (e.g. `/dev/sdb` or `/dev/mmcblk0` —
+**not** your laptop's own disk). This erases the card:
+
+```sh
+sudo dd if=output/images/sdcard.img of=/dev/sdX bs=4M conv=fsync status=progress
+sync
+```
+
+### 6. Add the secrets (before the first boot)
+
+Re-insert the card. Its second partition is the root filesystem. Copy the templates from
+`buildroot/board/licheepi_nano/`, fill them in, and install them with mode 600:
+
+| File on the card | From | Contains |
+|---|---|---|
+| `/etc/wpa_supplicant.conf` | `wpa_supplicant.example.conf` | WiFi name and password |
+| `/etc/presence-lights.json` | `presence-lights.example.json` | Tapo login, device IPs, location, ntfy topics |
+| `/etc/spotify.json` (optional) | `tools/spotify-auth.py` | Spotify login |
+
+```sh
+sudo mount /dev/sdX2 /mnt
+sudo install -m 600 wpa_supplicant.conf   /mnt/etc/wpa_supplicant.conf
+sudo install -m 600 presence-lights.json  /mnt/etc/presence-lights.json
+sudo install -m 600 spotify.json          /mnt/etc/spotify.json      # optional
+sudo umount /mnt
+```
+
+### 7. First boot
+
+Put the card in the board and power it (its own USB power supply, not the serial adapter).
+
+1. The root partition grows to fill the card and the board reboots once (~1 min).
+2. WiFi connects; the swap file is created; the program starts.
+3. Find the board in the router's device list (hostname `licheepi-nano`) and give it a fixed
+   IP there. Then open `http://<board-ip>` and `ssh root@<board-ip>`.
+
+No network? Use the serial console: USB-serial adapter on the UART pins (TX, RX, GND only),
+115200 baud, e.g. `picocom -b 115200 /dev/ttyUSB0`. Typing `stop` during the 2-second
+countdown gives the U-Boot prompt.
+
+### Rebuilding after changes
+
+| Changed | Run in `~/buildroot` |
+|---|---|
+| Go program | `make presence-lights-rebuild all` (or just `tools/deploy.sh` to the running board) |
+| `linux.fragment` | `make linux-reconfigure all` |
+| `uboot.fragment` | `make uboot-reconfigure all` |
+| overlay / init scripts | `make` |
+| removed a package from the config | `make clean all` (Buildroot never removes packages from an existing build) |
+
+Only the kernel changed? Copy `output/images/zImage` onto the board's boot partition
+(`mount /dev/mmcblk0p1 /mnt/boot` → `/mnt/boot/boot/zImage`) instead of reflashing; keep the
+old one as `zImage.old`.
 
 ## Recovery
 
