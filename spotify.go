@@ -209,6 +209,33 @@ func (s *spotifyClient) current() (nowPlaying, error) {
 	return np, nil
 }
 
+// isLiked: is this track in your liked songs? Needs the user-library-read permission (a
+// Spotify re-login with tools/spotify-auth.py); without it, always false.
+func (s *spotifyClient) isLiked(id string) bool {
+	tok, err := s.token()
+	if err != nil {
+		return false
+	}
+	s.mu.Lock()
+	scope := s.scope
+	s.mu.Unlock()
+	if !strings.Contains(scope, "user-library-read") {
+		return false
+	}
+	req, _ := http.NewRequest("GET", "https://api.spotify.com/v1/me/tracks/contains?ids="+url.QueryEscape(id), nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var out []bool
+	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&out) != nil || len(out) == 0 {
+		return false
+	}
+	return out[0]
+}
+
 func (s *spotifyClient) fetchImage(u string) (image.Image, error) {
 	resp, err := s.http.Get(u)
 	if err != nil {
@@ -384,6 +411,7 @@ type albumMode struct {
 	animated map[string]int // bulbs being animated -> base brightness
 	since    time.Time      // when the current palette started
 	feat     trackFeatures
+	liked    bool // the current track is in your liked songs
 	clock    songClock
 	disco    bool // user switched disco mode on (runs on danceable tracks)
 }
@@ -624,8 +652,10 @@ func runAlbumMode(c Config, pool *bulbPool) {
 		}
 		if want && np.TrackID != lastTrack {
 			feat := getFeatures(sp, np.TrackID)
+			liked := sp.isLiked(np.TrackID)
+			touchInteraction() // music changing counts as something happening
 			album.mu.Lock()
-			album.feat = feat
+			album.feat, album.liked = feat, liked
 			album.mu.Unlock()
 			img, err := sp.fetchImage(np.ImageURL)
 			if err != nil {
@@ -651,6 +681,7 @@ func runAlbumMode(c Config, pool *bulbPool) {
 				if s, ok := saved[b]; ok && s.On && s.Brightness >= 20 {
 					base = s.Brightness
 				}
+				base = capBri(base)
 				hue, sat, bri := albumFrame(pal, base, i, 0)
 				p := map[string]any{"color_temp": 0, "hue": hue, "saturation": sat, "brightness": bri}
 				if dark {

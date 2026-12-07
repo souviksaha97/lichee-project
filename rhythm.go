@@ -179,5 +179,5 @@ func discoFrame(pal []hs, step int, beatsPerStep int, i int) (hue, sat, bri int)
 	if (step*beatsPerStep)%4 == 0 {
 		bri = 100
 	}
-	return hue, 100, bri
+	return hue, 100, scaleBri(bri)
 }

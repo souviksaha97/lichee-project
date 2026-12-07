@@ -265,7 +265,7 @@ func drawBootLog(cv *canvas, items []bootItem, t, el float64) {
 	head := []struct {
 		at   float64
 		text string
-	}{{0, "Linux 6.5.9"}, {0.3, "F1C100s 23MB"}, {0.6, "i2c-0: oled"}, {0.9, "init: lights"}}
+	}{{0, "Linux 6.5.9"}, {0.3, "F1C100s 23MB"}, {0.6, "i2c-0: oled"}, {0.9, "lumi: waking up"}}
 	for _, h := range head {
 		if el >= h.at {
 			lines = append(lines, line{"", ts(h.at) + " " + h.text, false})

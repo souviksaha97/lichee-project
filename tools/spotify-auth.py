@@ -7,7 +7,7 @@ import base64, hashlib, http.server, json, os, secrets, sys, urllib.parse, urlli
 
 CLIENT_ID, OUT = sys.argv[1], sys.argv[2]
 REDIRECT = "http://127.0.0.1:8888/callback"
-SCOPES = "user-read-currently-playing user-read-playback-state user-modify-playback-state"
+SCOPES = "user-read-currently-playing user-read-playback-state user-modify-playback-state user-library-read"
 
 verifier = secrets.token_urlsafe(64)[:96]
 challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()

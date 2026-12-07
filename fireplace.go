@@ -31,8 +31,8 @@ type fireStyle struct {
 }
 
 var fireStyles = map[string]fireStyle{
-	"cosy":   {"cosy", 12, 70, 0.10, 0.05, 550 * time.Millisecond},
-	"lively": {"lively", 15, 95, 0.22, 0.15, 350 * time.Millisecond},
+	"cosy":   {"cosy", 12, 70, 0.10, 0.05, 260 * time.Millisecond},
+	"lively": {"lively", 15, 95, 0.20, 0.15, 200 * time.Millisecond},
 }
 
 // fire holds the shared state every bulb reads from.
@@ -110,20 +110,27 @@ func runFireplace(ctx context.Context, pool *bulbPool, c Config, dur time.Durati
 			defer wg.Done()
 			// each bulb flickers on its own; later bulbs sit a little lower, like side flames
 			offset := -0.08 * float64(i)
-			local := 0.0
+			local, flick := 0.0, 0.0
+			var g glider
+			last := [3]int{-1, -1, -1}
 			pool.call(host, "set_device_info", map[string]any{"device_on": true, "color_temp": 0})
 			for {
-				jitter := time.Duration(rand.Int63n(int64(style.interval / 3)))
+				jitter := time.Duration(rand.Int63n(int64(style.interval / 4)))
 				if !sleepCtx(runCtx, style.interval+jitter) {
 					return
 				}
-				local = local*0.5 + rand.NormFloat64()*style.flicker
-				if rand.Float64() < 0.07 { // a quick dip as a flame tears off
-					local -= 0.25
-				}
+				// flicker: filtered noise, so the flame wavers instead of jumping
+				flick = flick*0.7 + rand.NormFloat64()*style.flicker*0.3
+				local = local*0.6 + flick*0.4
 				h := math.Max(0, math.Min(1, f.level()+offset+local))
-				hue, sat, bri := flameColour(h, style)
-				pool.call(host, "set_device_info", map[string]any{"hue": hue, "saturation": sat, "brightness": bri})
+				th, ts, tb := flameColour(h, style)
+				hue, sat, bri := g.toward(float64(th), float64(ts), float64(scaleBri(tb)), 0.45, 3, 4, 0.12)
+				if [3]int{hue, sat, bri} == last {
+					continue
+				}
+				if _, err := pool.call(host, "set_device_info", map[string]any{"hue": hue, "saturation": sat, "brightness": bri}); err == nil {
+					last = [3]int{hue, sat, bri}
+				}
 			}
 		}(i, b)
 	}

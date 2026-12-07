@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -40,6 +41,9 @@ type dispData struct {
 	booting   bool   // the checklist is still showing
 	wifi      string // "connecting", "connected" or ""
 	ip        string
+	movie     bool    // screen sync is running: watching something
+	persona   string  // the face's personality right now (weather, day, mood)
+	liked     bool    // a liked song is playing
 	disco     bool    // disco mode is dancing
 	beats     float64 // song position in beats (for dancing in time)
 }
@@ -232,6 +236,9 @@ func drawEyes(cv *canvas, d dispData) {
 	if drawMood(cv, d) {
 		return
 	}
+	if drawPersona(cv, d.persona, float64(d.now.UnixMilli())/1000) {
+		return
+	}
 	ms := d.now.UnixMilli()
 	t := float64(ms) / 1000
 	// where to look: a new target every 2.5 s, eased
@@ -290,7 +297,9 @@ func displayData(c Config, pool *bulbPool) dispData {
 	if d.wifi == "connected" {
 		d.ip = ifaceIP(c.Iface)
 	}
-	if h := now.Hour(); h >= 22 || h < 7 || isQuiet() {
+	// "asleep": every bulb off while it's dark, at night or after the sleep timer
+	dark, _ := darkNow(c)
+	if h := now.Hour(); h >= 22 || h < 7 || isQuiet() || dark {
 		anyOn := false
 		for _, b := range c.Bulbs {
 			if st := pool.view(b, "bulb", 30*time.Second); st.Online && st.On {
@@ -298,6 +307,9 @@ func displayData(c Config, pool *bulbPool) dispData {
 			}
 		}
 		d.asleep = !anyOn
+	}
+	if sleepModeOn() {
+		d.asleep = true
 	}
 	if h, ok := hourAt(weather.snapshot(), time.Now()); ok {
 		d.temp, d.code, d.wxOK = h.Temp, h.Code, true
@@ -313,10 +325,17 @@ func displayData(c Config, pool *bulbPool) dispData {
 		d.pomo.total = max(pomo.brk*3, 15*time.Minute)
 	}
 	pomo.mu.Unlock()
+	if name, _, _ := effects.active(); name == "screen" {
+		d.movie = true
+	}
 	album.mu.Lock()
 	if album.active && album.disco && album.feat.danceable() && album.clock.playing {
 		d.disco, d.beats = true, album.clock.now()*normTempo(album.feat.Tempo)/60
 	}
+	album.mu.Unlock()
+	d.persona = persona(d)
+	album.mu.Lock()
+	d.liked = album.active && album.liked
 	album.mu.Unlock()
 	if np, ok := player.peek(20 * time.Second); ok && np.Active && np.Title != "" {
 		d.np, d.npOK, d.npSince = np, true, np.Fetched
@@ -344,6 +363,10 @@ func renderScreen(cv *canvas, s dispScreen, d dispData) {
 		drawAsleep(cv, float64(d.now.UnixMilli())/1000, true)
 	case "dance":
 		drawDisco(cv, d.beats)
+	case "movie":
+		drawMovie(cv, float64(d.now.UnixMilli())/1000)
+	case "love":
+		drawLove(cv, float64(d.now.UnixMilli())/1000)
 	case "boot":
 		drawBootLog(cv, d.boot, float64(time.Now().UnixMilli())/1000, time.Since(bootStart).Seconds())
 	case "ready":
@@ -352,8 +375,8 @@ func renderScreen(cv *canvas, s dispScreen, d dispData) {
 		drawWifi(cv, float64(time.Now().UnixMilli())/1000, false, "")
 	case "wifi-connected":
 		drawWifi(cv, 0, true, d.ip)
-	case "study":
-		drawStudy(cv, float64(d.now.UnixMilli())/1000)
+	case "coding":
+		drawCoding(cv, float64(d.now.UnixMilli())/1000)
 	case "break":
 		drawBreak(cv, float64(d.now.UnixMilli())/1000)
 	}
@@ -379,11 +402,14 @@ func pickScreen(d dispData) dispScreen {
 		// always the countdown in the last minute
 		if time.Until(d.pomo.endsAt) > time.Minute && d.now.Unix()%32 >= 24 {
 			if d.pomo.phase == "work" {
-				return "study"
+				return "coding"
 			}
 			return "break"
 		}
 		return "pomo"
+	}
+	if d.movie {
+		return "movie"
 	}
 	if d.disco {
 		return "dance"
@@ -393,7 +419,12 @@ func pickScreen(d dispData) dispScreen {
 	}
 	sec := d.now.Unix()
 	if d.npOK && d.np.Playing {
-		if sec%30 < 22 {
+		switch {
+		case sec%30 < 15:
+			return "playing"
+		case sec%30 < 22 && d.liked:
+			return "love" // heart eyes for a liked song
+		case sec%30 < 22:
 			return "playing"
 		}
 		return "clock"
@@ -421,6 +452,7 @@ func runDisplay(c Config, pool *bulbPool) {
 	var lastPhase string
 	var flashUntil time.Time
 	wasAsleep := false
+	standbyReason, standbySince := "", time.Now()
 	a, b := &canvas{}, &canvas{}
 	for {
 		if o == nil {
@@ -452,13 +484,44 @@ func runDisplay(c Config, pool *bulbPool) {
 			d.mood, d.moodStart = currentMood()
 		}
 		wasAsleep = d.asleep
-		if !s.On || (!home && d.mood == "") { // leaving: the sad face shows before it goes dark
+		// standby: away (right after the goodbye face), asleep or no WiFi (after a while);
+		// an expression or a running Pomodoro keeps it awake
+		reason := ""
+		switch {
+		case !home:
+			reason = "away"
+		case d.wifi == "connecting":
+			reason = "wifi"
+		case d.asleep:
+			reason = "asleep"
+		}
+		if reason != standbyReason {
+			standbyReason, standbySince = reason, time.Now()
+		}
+		limit := map[string]time.Duration{"away": 0, "asleep": time.Duration(s.SleepMinutes) * time.Minute,
+			"wifi": time.Duration(s.WifiMinutes) * time.Minute}[reason]
+		if reason == "asleep" && sleepModeOn() {
+			limit = 45 * time.Second // sleep mode: a short goodnight, then dark
+		}
+		standby := reason != "" && d.mood == "" && !d.pomo.running &&
+			(reason == "away" || (limit > 0 && time.Since(standbySince) > limit))
+		if !s.On {
+			standby, reason = true, "off"
+		}
+		dispStatus.Lock()
+		dispStatus.on, dispStatus.reason = !standby, ""
+		if standby {
+			dispStatus.reason = reason
+		}
+		dispStatus.Unlock()
+		if standby {
 			o.power(false)
-			time.Sleep(2 * time.Second)
+			cur = "" // slide back in when it wakes
+			time.Sleep(time.Second)
 			continue
 		}
 		h := d.now.Hour()
-		if h >= 22 || h < 7 {
+		if h >= 22 || h < 7 || d.movie || sleepModeOn() { // dark room: keep it faint
 			o.contrast(0x01)
 		} else {
 			o.contrast(0x8F)
@@ -522,10 +585,23 @@ func runDisplay(c Config, pool *bulbPool) {
 type DisplaySettings struct {
 	On   bool `json:"on"`
 	Face bool `json:"face"`
+	// standby: minutes the sleeping face / WiFi animation stay up before the display turns
+	// off (0 = stay on). Away: off right after the goodbye face.
+	SleepMinutes int `json:"sleep_minutes"`
+	WifiMinutes  int `json:"wifi_minutes"`
 }
 
+var dispStatus = struct {
+	sync.Mutex
+	on     bool
+	reason string // why it's in standby: away, asleep, wifi, off
+}{}
+
 func displayInfo(c Config) map[string]any {
-	return map[string]any{"settings": settings.get().Display, "bus": strings.TrimSpace(c.OLEDBus)}
+	dispStatus.Lock()
+	defer dispStatus.Unlock()
+	return map[string]any{"settings": settings.get().Display, "on": dispStatus.on, "reason": dispStatus.reason,
+		"bus": strings.TrimSpace(c.OLEDBus)}
 }
 
 func (d dispData) bootAllDone() bool {
@@ -552,7 +628,7 @@ func drawReady(cv *canvas, d dispData) {
 		}
 		eyeShape(cv, cx, 22, 26, 24, i*2-1, expr)
 	}
-	msg := "All set!"
+	msg := lumi + " is ready!"
 	if fails > 0 {
 		msg = fmt.Sprintf("%d check(s) failed", fails)
 	}

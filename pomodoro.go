@@ -149,10 +149,15 @@ func (p *pomoState) applyLights(pool *bulbPool, c Config, flash bool) {
 	if other != "" && other != "pomodoro" {
 		return // another scene (fireplace, screen sync…) has the bulbs: leave it
 	}
-	look := pomoWork
+	look := map[string]any{}
+	src := pomoWork
 	if phase != "work" {
-		look = pomoBreak
+		src = pomoBreak
 	}
+	for k, v := range src {
+		look[k] = v
+	}
+	look["brightness"] = scaleBri(src["brightness"].(int))
 	label := map[string]string{"work": "Pomodoro · work", "break": "Pomodoro · break", "long break": "Pomodoro · long break"}[phase]
 	if !flash && dark == showing {
 		return // nothing changed
@@ -211,16 +216,16 @@ func pomoFlashSteps(ctx context.Context, pool *bulbPool, c Config) {
 		}
 		wg.Wait()
 	}
-	all(map[string]any{"device_on": true, "color_temp": 0, "hue": 0, "saturation": 100, "brightness": 100})
+	all(map[string]any{"device_on": true, "color_temp": 0, "hue": 0, "saturation": 100, "brightness": scaleBri(100)})
 	for i := 0; i < 3; i++ {
 		if !sleepCtx(ctx, 450*time.Millisecond) {
 			return
 		}
-		all(map[string]any{"brightness": 8})
+		all(map[string]any{"brightness": scaleBri(8)})
 		if !sleepCtx(ctx, 350*time.Millisecond) {
 			return
 		}
-		all(map[string]any{"brightness": 100})
+		all(map[string]any{"brightness": scaleBri(100)})
 	}
 	sleepCtx(ctx, 500*time.Millisecond)
 }

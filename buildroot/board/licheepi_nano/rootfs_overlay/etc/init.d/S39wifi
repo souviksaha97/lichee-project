@@ -1,9 +1,59 @@
 #!/bin/sh
 # Join WiFi with /etc/wpa_supplicant.conf (not shipped in the image: it holds the WiFi password).
+# The RTL8188EU dongle sometimes fails to start (its firmware upload fails, or the radio comes
+# up deaf) when power is marginal at boot. If wlan0 doesn't appear, or a scan finds no networks,
+# the dongle is reset (USB re-enumeration) and tried again, up to 3 times.
 CONF=/etc/wpa_supplicant.conf
+
+dongle() { # sysfs path of the Realtek USB device
+	for d in /sys/bus/usb/devices/*-*; do
+		[ "$(cat $d/idVendor 2>/dev/null)" = "0bda" ] && { echo $d; return; }
+	done
+}
+
+wait_wlan0() { # up to $1 seconds
+	i=0
+	while [ $i -lt $1 ]; do
+		[ -e /sys/class/net/wlan0 ] && return 0
+		sleep 1; i=$((i + 1))
+	done
+	return 1
+}
+
+radio_ok() { # the radio can see at least one network
+	ip link set wlan0 up 2>/dev/null || return 1
+	for try in 1 2; do
+		iw dev wlan0 scan 2>/dev/null | grep -q "SSID:" && return 0
+		sleep 2
+	done
+	return 1
+}
+
+reset_dongle() {
+	d=$(dongle)
+	echo "wifi: resetting the dongle ($1)"
+	logger -t wifi "resetting the dongle: $1"
+	sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory 2>/dev/null
+	if [ -n "$d" ]; then
+		echo 0 > $d/authorized; sleep 2; echo 1 > $d/authorized
+	fi
+}
+
 case "$1" in
   start)
     [ -f $CONF ] || { echo "wifi: $CONF missing, skipping"; exit 0; }
+    attempt=0
+    while :; do
+        if wait_wlan0 8 && radio_ok; then
+            break
+        fi
+        attempt=$((attempt + 1))
+        if [ $attempt -gt 3 ]; then
+            echo "wifi: dongle not working after 3 resets (check its power supply)"
+            break
+        fi
+        if [ -e /sys/class/net/wlan0 ]; then reset_dongle "no networks found"; else reset_dongle "no wlan0"; fi
+    done
     ip link set wlan0 up
     wpa_supplicant -B -i wlan0 -c $CONF
     udhcpc -b -S -i wlan0 ;;

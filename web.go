@@ -9,6 +9,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -225,6 +226,9 @@ func startWeb(c Config, pool *bulbPool) {
 					return
 				}
 			}
+			if r.Method == http.MethodPost {
+				touchInteraction()
+			}
 			h(w, r)
 		}
 	}
@@ -282,7 +286,11 @@ func startWeb(c Config, pool *bulbPool) {
 			"next_alarm":  unixOrZero(nextAlarm(settings.get().Alarm, localNow())),
 			"plug_rules":  settings.get().PlugRules,
 			"fade":        settings.get().Fade.Seconds,
+			"auto_max":    settings.get().AutoMax,
 			"pomodoro":    pomo.info(),
+			"display":     displayInfo(c),
+			"water":       waterInfo(),
+			"habits":      habitsInfo(),
 			"ntfy": map[string]any{"configured": notif != nil, "server": c.NtfyServer, "topic": c.NtfyTopic,
 				"left_alert": settings.get().LeftAlert},
 			"plug_on_since":   plugOnSince(c),
@@ -307,9 +315,11 @@ func startWeb(c Config, pool *bulbPool) {
 		}
 		if req.Enabled != nil {
 			album.setEnabled(*req.Enabled)
+			habitLog(map[bool]string{true: "album colours on", false: "album colours off"}[*req.Enabled], "")
 		}
 		if req.Disco != nil {
 			album.setDisco(*req.Disco)
+			habitLog(map[bool]string{true: "disco on", false: "disco off"}[*req.Disco], "")
 			activity.logf("Disco mode %s", map[bool]string{true: "on", false: "off"}[*req.Disco])
 		}
 		writeJSON(w, album.snapshot())
@@ -329,8 +339,10 @@ func startWeb(c Config, pool *bulbPool) {
 		switch req.Action {
 		case "start":
 			startFireplace(pool, c, clampInt(req.Minutes, 0, 600), req.Style)
+			habitLog("fireplace start", req.Style)
 		case "stop":
 			stopEffect(pool, "fireplace")
+			habitLog("fireplace stop", "")
 		default:
 			http.Error(w, "bad action", http.StatusBadRequest)
 			return
@@ -387,7 +399,7 @@ func startWeb(c Config, pool *bulbPool) {
 		writeJSON(w, effectInfo())
 	}))
 
-	// POST /api/sleep {"minutes":30} or {"action":"cancel"}
+	// POST /api/sleep {"minutes":30} (0 = until 07:00) or {"action":"cancel"}: sleep mode
 	mux.HandleFunc("/api/sleep", auth(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Minutes int    `json:"minutes"`
@@ -398,9 +410,11 @@ func startWeb(c Config, pool *bulbPool) {
 			return
 		}
 		if req.Action == "cancel" {
-			stopEffect(pool, "sleep")
+			stopSleepMode(pool, c)
+			habitLog("sleep mode stop", "")
 		} else {
-			startSleepTimer(pool, c, clampInt(req.Minutes, 1, 240))
+			startSleepMode(pool, c, clampInt(req.Minutes, 0, 240))
+			habitLog("sleep mode start", strconv.Itoa(req.Minutes)+" min")
 		}
 		writeJSON(w, effectInfo())
 	}))
@@ -615,6 +629,35 @@ func startWeb(c Config, pool *bulbPool) {
 				log.Printf("web: bulb %s: %v", b, err)
 			}
 		}
+		// habit log: what you changed, on which lights
+		{
+			what := "adjust"
+			switch {
+			case params["device_on"] == true:
+				what = "on"
+			case params["device_on"] == false:
+				what = "off"
+			case params["hue"] != nil:
+				what = "colour"
+			case params["color_temp"] != nil:
+				what = "white"
+			case params["brightness"] != nil:
+				what = "brightness"
+			}
+			kind, who := "bulb", req.Host
+			if req.All {
+				kind, who = "all bulbs", ""
+			} else if !isBulb[req.Host] {
+				kind = "plug"
+			}
+			if st := pool.view(req.Host, kind, time.Hour); st.Name != "" && who != "" {
+				who = st.Name
+			}
+			if b, ok := params["brightness"].(int); ok {
+				who += " " + strconv.Itoa(b) + "%"
+			}
+			habitLog(kind+" "+what, strings.TrimSpace(who))
+		}
 		if on, ok := params["device_on"].(bool); ok && !on {
 			for _, b := range targets {
 				if isBulb[b] {
@@ -649,8 +692,10 @@ func startWeb(c Config, pool *bulbPool) {
 				return
 			}
 			pomo.start(pool, c, time.Duration(req.Work)*time.Minute, time.Duration(req.Break)*time.Minute, req.Rounds, req.Notify)
+			habitLog("pomodoro start", strconv.Itoa(req.Work)+" min")
 		case "stop":
 			pomo.stop(pool)
+			habitLog("pomodoro stop", "")
 			activity.logf("Pomodoro stopped")
 		case "skip":
 			pomo.skipPhase()
@@ -675,6 +720,88 @@ func startWeb(c Config, pool *bulbPool) {
 		writeJSON(w, map[string]any{"ok": true})
 	}))
 
+	// POST /api/display {"on":bool,"face":bool,"sleep_minutes":n,"wifi_minutes":n} (any subset)
+	mux.HandleFunc("/api/display", auth(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			On           *bool `json:"on"`
+			Face         *bool `json:"face"`
+			SleepMinutes *int  `json:"sleep_minutes"`
+			WifiMinutes  *int  `json:"wifi_minutes"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 512)).Decode(&req) != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		s := settings.update(func(s *Settings) {
+			if req.On != nil {
+				s.Display.On = *req.On
+			}
+			if req.Face != nil {
+				s.Display.Face = *req.Face
+			}
+			if req.SleepMinutes != nil {
+				s.Display.SleepMinutes = clampInt(*req.SleepMinutes, 0, 240)
+			}
+			if req.WifiMinutes != nil {
+				s.Display.WifiMinutes = clampInt(*req.WifiMinutes, 0, 240)
+			}
+		})
+		writeJSON(w, s.Display)
+	}))
+
+	// POST /api/water {"action":"drank"} or settings {"enabled":bool,"every":min,"from":"HH:MM","to":"HH:MM"}
+	mux.HandleFunc("/api/water", auth(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Action  string  `json:"action"`
+			Enabled *bool   `json:"enabled"`
+			Every   *int    `json:"every"`
+			From    *string `json:"from"`
+			To      *string `json:"to"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 512)).Decode(&req) != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		switch req.Action {
+		case "drank":
+			drankWater("web")
+		case "test":
+			remindWater()
+		}
+		settings.update(func(s *Settings) {
+			if req.Enabled != nil {
+				s.Water.Enabled = *req.Enabled
+			}
+			if req.Every != nil {
+				s.Water.Every = clampInt(*req.Every, 15, 480)
+			}
+			if req.From != nil {
+				if _, _, ok := parseHHMM(*req.From); ok {
+					s.Water.From = *req.From
+				}
+			}
+			if req.To != nil {
+				if _, _, ok := parseHHMM(*req.To); ok {
+					s.Water.To = *req.To
+				}
+			}
+		})
+		writeJSON(w, waterInfo())
+	}))
+
+	// POST /api/habits {"on":bool}: habit recording on/off
+	mux.HandleFunc("/api/habits", auth(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			On bool `json:"on"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 128)).Decode(&req) != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		settings.update(func(s *Settings) { s.Habits = req.On })
+		writeJSON(w, habitsInfo())
+	}))
+
 	// POST /api/mood {"mood":"happy|sad|sleep|wake"}: preview an expression on the display
 	mux.HandleFunc("/api/mood", auth(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -684,13 +811,28 @@ func startWeb(c Config, pool *bulbPool) {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		d := map[string]time.Duration{"happy": 8 * time.Second, "sad": 8 * time.Second, "sleep": 8 * time.Second, "wake": 6 * time.Second}[req.Mood]
+		d := map[string]time.Duration{"happy": 8 * time.Second, "sad": 8 * time.Second, "sleep": 8 * time.Second, "wake": 6 * time.Second,
+			"welcome": 20 * time.Second, "water": 15 * time.Second, "drank": 5 * time.Second,
+			"grumpy": 8 * time.Second, "shiver": 10 * time.Second, "scared": 10 * time.Second, "sweat": 10 * time.Second,
+			"party": 10 * time.Second, "bored": 10 * time.Second, "love": 10 * time.Second, "coding": 22 * time.Second}[req.Mood]
 		if d == 0 {
 			http.Error(w, "unknown mood", http.StatusBadRequest)
 			return
 		}
 		setMood(req.Mood, d)
 		writeJSON(w, map[string]any{"ok": true})
+	}))
+
+	// POST /api/automax {"value": 5-100}: the brightest the automations go
+	mux.HandleFunc("/api/automax", auth(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Value int `json:"value"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 256)).Decode(&req) != nil || req.Value < 5 || req.Value > 100 {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, map[string]any{"auto_max": settings.update(func(s *Settings) { s.AutoMax = req.Value }).AutoMax})
 	}))
 
 	// POST /api/fade {"seconds": 0-30}
@@ -749,7 +891,7 @@ func effectTitle(name string) string {
 	case "wakeup":
 		return "Wake-up light"
 	case "sleep":
-		return "Sleep timer"
+		return "Sleep mode"
 	case "screen":
 		return "Screen sync"
 	case "pomodoro":

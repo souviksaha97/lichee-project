@@ -71,44 +71,100 @@ func isQuiet() bool {
 	return time.Now().Before(quietUntil.t)
 }
 
-func startSleepTimer(pool *bulbPool, c Config, minutes int) {
+// Sleep mode: the bulbs that are on fade down to a very low warm white; bulbs switched on
+// meanwhile come on that way too. With a timer they fade out and switch off at the end (and
+// album colours / dusk lights stay off for the night); without one it ends at 07:00, when
+// the wake-up light starts, or by hand (lights back to the time-of-day look).
+const (
+	sleepCT  = 2500
+	sleepBri = 5
+)
+
+func sleepModeOn() bool {
+	name, _, _ := effects.active()
+	return name == "sleep"
+}
+
+func startSleepMode(pool *bulbPool, c Config, minutes int) {
 	dur := time.Duration(minutes) * time.Minute
-	fade := min(dur/2, 10*time.Minute) // dim over the last part (max 10 min)
-	activity.logf("Sleep timer: lights off in %d min", minutes)
-	effects.start(pool, c, "sleep", "Sleep timer", dur, func(ctx context.Context) bool {
+	if minutes > 0 {
+		activity.logf("Sleep mode: dim warm light, off in %d min", minutes)
+	} else {
+		activity.logf("Sleep mode: dim warm light until 07:00")
+	}
+	effects.start(pool, c, "sleep", "Sleep mode", dur, func(ctx context.Context) bool {
+		// dim the bulbs that are on (colour first, then glide the brightness down)
+		on := map[string]bulbState{}
+		for _, b := range c.Bulbs {
+			if s := pool.state(b, "bulb"); s.Online && s.On {
+				on[b] = s
+				pool.call(b, "set_device_info", map[string]any{"color_temp": sleepCT})
+			}
+		}
+		var wg sync.WaitGroup
+		for b, s := range on {
+			wg.Add(1)
+			go func(b string, from int) {
+				defer wg.Done()
+				ramp(ctx, pool, b, from, sleepBri, 5*time.Second, true)
+			}(b, s.Brightness)
+		}
+		wg.Wait()
+		if minutes <= 0 { // until 07:00 (or stopped / replaced by the wake-up light)
+			for ctx.Err() == nil {
+				if h := localNow().Hour(); h == 7 {
+					activity.logf("Sleep mode ended: good morning")
+					setMood("wake", 5*time.Second)
+					go bioResetLit(pool, c, false)
+					return false
+				}
+				sleepCtx(ctx, 30*time.Second)
+			}
+			return false
+		}
+		fade := min(dur/2, 5*time.Minute)
 		if !sleepCtx(ctx, dur-fade) {
 			return false
 		}
-		start := map[string]bulbState{}
+		lit := []string{}
 		for _, b := range c.Bulbs {
 			if s := pool.state(b, "bulb"); s.Online && s.On {
-				start[b] = s
+				lit = append(lit, b)
 			}
 		}
 		t0 := time.Now()
-		for {
+		for ctx.Err() == nil {
 			t := math.Min(1, time.Since(t0).Seconds()/fade.Seconds())
-			for b, s := range start {
-				bri := int(math.Round(float64(s.Brightness) - t*float64(s.Brightness-1)))
-				pool.call(b, "set_device_info", map[string]any{"brightness": max(1, bri)})
+			for _, b := range lit {
+				pool.call(b, "set_device_info", map[string]any{"brightness": max(1, int(math.Round(sleepBri*(1-t))))})
 			}
-			if t >= 1 || !sleepCtx(ctx, 15*time.Second) {
+			if t >= 1 || !sleepCtx(ctx, 20*time.Second) {
 				break
 			}
 		}
 		if ctx.Err() != nil {
 			return false
 		}
-		for b, s := range start {
+		for _, b := range lit {
 			pool.call(b, "set_device_info", map[string]any{"device_on": false})
-			rememberLook(b, s)
 		}
 		quietUntil.Lock()
 		quietUntil.t = time.Now().Add(8 * time.Hour)
 		quietUntil.Unlock()
-		activity.logf("Sleep timer: lights off, good night")
+		activity.logf("Sleep mode: lights off, good night")
 		return false // stay off
 	})
+}
+
+// stopSleepMode: by hand — back to the normal time-of-day light.
+func stopSleepMode(pool *bulbPool, c Config) {
+	if !sleepModeOn() {
+		return
+	}
+	effects.stop(pool, false)
+	activity.logf("Sleep mode stopped")
+	setMood("wake", 5*time.Second) // the face wakes up (and the display with it)
+	bioResetLit(pool, c, false)
 }
 
 // ---------- plug auto-off ----------

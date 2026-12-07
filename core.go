@@ -54,6 +54,28 @@ type Settings struct {
 	Daylight  DaylightSettings    `json:"daylight"`
 	Fade      FadeSettings        `json:"fade"`
 	Display   DisplaySettings     `json:"display"`
+	Water     WaterSettings       `json:"water"`
+	AutoMax   int                 `json:"auto_max"` // max brightness (%) the automations use
+	Habits    bool                `json:"habits"`   // record actions for habit learning
+}
+
+// scaleBri maps an animation's 1–100% range onto 1–AutoMax%, keeping its ups and downs
+// (fireplace, disco, sunrise, Pomodoro, screen sync).
+func scaleBri(b int) int {
+	m := settings.get().AutoMax
+	if m <= 0 || m >= 100 {
+		return max(1, b)
+	}
+	return max(1, (b*m+50)/100)
+}
+
+// capBri limits a steady level to AutoMax% (biorhythm, dusk lights, album colours' base).
+func capBri(b int) int {
+	m := settings.get().AutoMax
+	if m <= 0 {
+		m = 100
+	}
+	return max(1, min(b, m))
 }
 
 type settingsStore struct {
@@ -71,7 +93,10 @@ func (st *settingsStore) load(path string) {
 		PlugRules: map[string]PlugRule{},
 		LeftAlert: true,
 		Fade:      FadeSettings{Seconds: 2},
-		Display:   DisplaySettings{On: true, Face: true},
+		AutoMax:   30,
+		Habits:    true,
+		Water:     WaterSettings{Enabled: true, Every: 90, From: "09:00", To: "22:00"},
+		Display:   DisplaySettings{On: true, Face: true, SleepMinutes: 5, WifiMinutes: 2},
 		Daylight:  DaylightSettings{Weather: true, SunPoint: -2, AutoOn: true, Biorhythm: true, ColdWarm: true},
 	}
 	if b, err := os.ReadFile(path); err == nil {

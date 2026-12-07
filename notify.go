@@ -139,6 +139,11 @@ func (n *notifier) listen(pool *bulbPool) {
 }
 
 func (n *notifier) command(pool *bulbPool, cmd string) {
+	touchInteraction()
+	if cmd == "water done" { // the reminder's Done button
+		drankWater("phone")
+		return
+	}
 	target, ok := strings.CutPrefix(cmd, "off ")
 	if !ok {
 		log.Printf("ntfy: ignored command %q", cmd)
@@ -158,6 +163,9 @@ func (n *notifier) command(pool *bulbPool, cmd string) {
 				names = append(names, s.Name)
 			}
 		}
+	}
+	if len(names) > 0 {
+		habitLog("plug off (phone)", joinNames(names))
 	}
 	if len(names) == 0 {
 		return

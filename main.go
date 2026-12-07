@@ -334,6 +334,7 @@ func main() {
 		activity.load(c.ActivityFile)
 	}
 	notif = newNotifier(c)
+	initHabits("/var/lib/presence-lights/habits.jsonl", pool, c)
 	go notif.listen(pool)
 	startWeb(c, pool)
 	go runAlbumMode(c, pool)
@@ -341,6 +342,7 @@ func main() {
 	go runPlugRules(pool, c)
 	go runDaylight(c, pool)
 	go runBiorhythm(c, pool)
+	go runWater(c)
 	activity.logf("Board started")
 	lastSync := time.Now()
 	linkDown := 0
@@ -373,7 +375,12 @@ func main() {
 		case seen && !present:
 			present = true
 			if dark, why := darkNow(c); dark {
-				setMood("happy", 10*time.Second)
+				touchInteraction()
+				go greetOnArrival(pool, c) // you're still on the street: it's still dancing when you're in
+				arrivedAt.Lock()
+				arrivedAt.t = time.Now()
+				arrivedAt.Unlock()
+				habitLog("arrive", "dark")
 				activity.logf("You arrived, it's dark (%s): lights on", why)
 				if fadeDuration() > 0 {
 					fadePower(pool, c, c.Bulbs, true, nil)
@@ -381,11 +388,17 @@ func main() {
 					setAll(c, true)
 				}
 			} else {
-				setMood("happy", 10*time.Second)
+				touchInteraction()
+				go greetOnArrival(pool, c)
+				arrivedAt.Lock()
+				arrivedAt.t = time.Now()
+				arrivedAt.Unlock()
+				habitLog("arrive", "daylight")
 				activity.logf("You arrived (daylight, lights unchanged)")
 			}
 		case !seen && present && time.Since(lastSeen) > away:
 			present = false
+			habitLog("leave", "")
 			activity.logf("You left: lights off")
 			setMood("sad", 8*time.Second)
 			effects.stop(pool, false)
@@ -397,6 +410,7 @@ func main() {
 				setAll(c, false)
 			}
 			go notif.leftAlert(pool)
+			go rememberLeftOn(pool, c)
 			go pauseHomeMusic()
 		}
 		presence.set(present, lastSeen)

@@ -42,6 +42,7 @@ var screen struct {
 	mu      sync.Mutex
 	colours []screenColour // per bulb, in config order
 	at      time.Time
+	speed   float64 // the page's Calm / Normal / Fast setting (its smoothing factor)
 	// debug counters since the last report
 	posts, applied, errors int
 	callTime, maxCall      time.Duration
@@ -91,6 +92,7 @@ func registerScreen(mux *http.ServeMux, c Config, pool *bulbPool, auth func(http
 		var req struct {
 			Bulbs []screenColour `json:"bulbs"`
 			Stop  bool           `json:"stop"`
+			Speed float64        `json:"speed"`
 		}
 		if r.Method == http.MethodGet { // debug numbers for the page
 			writeJSON(w, map[string]any{"stats": screenStats()})
@@ -104,6 +106,7 @@ func registerScreen(mux *http.ServeMux, c Config, pool *bulbPool, auth func(http
 		if req.Stop {
 			if name == "screen" {
 				effects.stop(pool, true)
+				habitLog("screen sync stop", "")
 				activity.logf("Screen sync stopped")
 			}
 			writeJSON(w, map[string]any{"running": false})
@@ -114,7 +117,7 @@ func registerScreen(mux *http.ServeMux, c Config, pool *bulbPool, auth func(http
 			b.H, b.S, b.B = ((b.H%360)+360)%360, clampInt(b.S, 0, 100), clampInt(b.B, 1, 100)
 		}
 		screen.mu.Lock()
-		screen.colours, screen.at = req.Bulbs, time.Now()
+		screen.colours, screen.at, screen.speed = req.Bulbs, time.Now(), req.Speed
 		screen.posts++
 		if screen.statsSince.IsZero() {
 			screen.statsSince = time.Now()
@@ -122,6 +125,7 @@ func registerScreen(mux *http.ServeMux, c Config, pool *bulbPool, auth func(http
 		screen.mu.Unlock()
 		if name != "screen" {
 			startScreenSync(pool, c)
+			habitLog("screen sync start", "")
 		}
 		writeJSON(w, map[string]any{"running": true})
 	}))
@@ -131,6 +135,7 @@ func startScreenSync(pool *bulbPool, c Config) {
 	activity.logf("Screen sync started")
 	effects.start(pool, c, "screen", "Screen sync", 0, func(ctx context.Context) bool {
 		last := map[string]screenColour{}
+		glide := map[string]*glider{}
 		first := true
 		lastLog := time.Now()
 		for ctx.Err() == nil {
@@ -139,7 +144,7 @@ func startScreenSync(pool *bulbPool, c Config) {
 				screenStats()
 			}
 			screen.mu.Lock()
-			cols, at := slices.Clone(screen.colours), screen.at
+			cols, at, speed := slices.Clone(screen.colours), screen.at, screen.speed
 			screen.mu.Unlock()
 			if time.Since(at) > 10*time.Second { // tab closed or laptop asleep
 				activity.logf("Screen sync ended (no updates from the browser)")
@@ -149,10 +154,28 @@ func startScreenSync(pool *bulbPool, c Config) {
 			var wg sync.WaitGroup
 			var mu sync.Mutex
 			for i, b := range c.Bulbs {
-				if i >= len(cols) || last[b] == cols[i] {
+				if i >= len(cols) {
 					continue
 				}
-				col := cols[i]
+				g := glide[b]
+				if g == nil {
+					g = &glider{}
+					glide[b] = g
+				}
+				// glide toward the screen's colour: a scene cut sweeps over ~0.5 s instead of snapping
+				// glide speed follows the page: Calm (films) sweeps slowly, Fast (games, music videos) ~1 s
+				share, mh, ms, mb := 0.4, 10.0, 10.0, 0.16
+				switch {
+				case speed > 0 && speed < 0.2:
+					share, mh, ms, mb = 0.3, 7, 7, 0.11
+				case speed >= 0.5:
+					share, mh, ms, mb = 0.8, 40, 28, 0.6
+				}
+				h, s, v := g.toward(float64(cols[i].H), float64(cols[i].S), float64(scaleBri(cols[i].B)), share, mh, ms, mb)
+				col := screenColour{h, s, v}
+				if last[b] == col {
+					continue
+				}
 				p := map[string]any{"color_temp": 0, "hue": col.H, "saturation": col.S, "brightness": col.B}
 				if first {
 					p["device_on"] = true

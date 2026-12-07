@@ -85,6 +85,30 @@ func drawMood(cv *canvas, d dispData) bool {
 	case "sleep":
 		drawAsleep(cv, t, true)
 		return true
+	case "welcome":
+		drawWelcome(cv, el)
+		return true
+	case "water":
+		drawThirsty(cv, t)
+		return true
+	case "grumpy-welcome": // a plug stayed on while you were out: grumble, then dance anyway
+		if el < 6 {
+			drawGrumpy(cv, t, grumpyText())
+		} else {
+			drawWelcome(cv, el-6)
+		}
+		return true
+	case "grumpy":
+		drawGrumpy(cv, t, "Globe was on!")
+		return true
+	case "coding":
+		drawCoding(cv, t)
+		return true
+	case "shiver", "scared", "sweat", "party", "bored", "love":
+		return drawPersona(cv, d.mood, t)
+	case "drank":
+		drawDrank(cv, el)
+		return true
 	case "wake":
 		drawWaking(cv, el)
 		return true
@@ -261,52 +285,88 @@ func drawDiscoBall(cv *canvas, beats float64) {
 	}
 }
 
-// drawStudy: Pomodoro work. Focused, slightly narrowed eyes look down and read along the
-// lines of an open book (left to right, then a quick jump back), and a page turns now and then.
-func drawStudy(cv *canvas, t float64) {
-	line := math.Mod(t, 2.2) / 2.2 // reading one line
-	gx := -9 + 18*smoothstep(math.Min(1, line/0.85))
-	if line > 0.85 { // jump back to the next line
-		gx = 9 - 18*smoothstep((line-0.85)/0.15)
+// drawCoding: Pomodoro work. Lumi codes on a laptop: focused eyes reading along the
+// screen, code typing itself out line by line with a blinking cursor, and every ~10 s a
+// build — a progress bar, then a tick and a happy look, or (now and then) an error and a
+// grumpy squint.
+func drawCoding(cv *canvas, t float64) {
+	cycleT := math.Mod(t, 10)
+	build := cycleT > 7 // the last 3 s of each cycle: building
+	failed := hash01(int64(t/10)*13) < 0.2
+	result := build && cycleT > 8.6
+	// eyes: reading left → right with the typing, a blink now and then
+	gx := -6 + 12*math.Mod(t/1.8, 1)
+	if build {
+		gx = 0
 	}
 	blink := 1.0
-	if bp := math.Mod(t, 5.1); bp < 0.14 {
+	if bp := math.Mod(t, 5.3); bp < 0.14 {
 		blink = math.Abs(bp-0.07) / 0.07
 	}
-	for i, cx := range []float64{40, 88} {
-		x, y := int(cx+gx-15), 13
-		h := int(math.Max(3, 26*blink))
-		cv.rrect(x, y+(26-h)/2, 30, h, 8, true)
-		// focused lids: a flat top with the inner corners pulled down a little
-		for k := 0; k < 30; k++ {
-			f := float64(k) / 29
+	for i, cx := range []float64{44, 84} {
+		x, y := int(cx+gx-13), 5
+		h := int(math.Max(3, 20*blink))
+		switch {
+		case result && !failed:
+			eyeShape(cv, cx, 15, 26, 20, i*2-1, "happy")
+			continue
+		case result && failed: // grumpy squint at the error
+			cv.rrect(x, y+8, 26, 8, 3, true)
+			continue
+		}
+		cv.rrect(x, y+(20-h)/2, 26, h, 6, true)
+		for k := 0; k < 26; k++ { // focused lids, inner corners a little lower
+			f := float64(k) / 25
 			if i == 1 {
 				f = 1 - f
 			}
-			cv.fill(x+k, y, 1, 8+int(4*f), false)
+			cv.fill(x+k, y, 1, 6+int(3*f), false)
 		}
 	}
-	// the book
-	bx, by := 34, 46
-	cv.fill(bx, by+16, 61, 1, true)   // base
-	cv.fill(bx+30, by+1, 1, 16, true) // spine
-	cv.rect(bx, by+2, 31, 15)         // left page
-	cv.rect(bx+30, by+2, 31, 15)      // right page
-	for l := 0; l < 3; l++ {          // text lines
-		cv.fill(bx+4, by+6+l*3, 22-(l%2)*6, 1, true)
-		cv.fill(bx+34, by+6+l*3, 22-((l+1)%2)*6, 1, true)
-	}
-	// a page turn every 6.6 s: a page sweeps from right to left over the spine
-	if pt := math.Mod(t, 6.6); pt < 0.7 {
-		a := smoothstep(pt / 0.7) // 0 → 1
-		w := int(math.Round(30 * math.Cos(a*math.Pi)))
-		lift := int(math.Round(5 * math.Sin(a*math.Pi)))
-		x0, x1 := bx+30, bx+30+w
-		if w < 0 {
-			x0, x1 = x1, x0
+	// the laptop
+	lx, ly, lw, lh := 30, 29, 68, 27
+	cv.rect(lx, ly, lw, lh)
+	cv.fill(lx-6, ly+lh, lw+12, 2, true) // base
+	cv.fill(lx+lw/2-6, ly+lh, 12, 1, false)
+	if build {
+		bar := int(math.Min(1, (cycleT-7)/1.6) * float64(lw-12))
+		cv.text(lx+4, ly+4, "make", 1)
+		cv.rect(lx+5, ly+14, lw-10, 6)
+		cv.fill(lx+6, ly+15, bar, 4, true)
+		if result {
+			cv.fill(lx+1, ly+1, lw-2, lh-2, false)
+			if failed {
+				cv.text(lx+6, ly+10, "error!", 1)
+				drawCross(cv, lx+lw-14, ly+10)
+			} else {
+				cv.text(lx+6, ly+10, "build ok", 1)
+				drawTick(cv, lx+lw-14, ly+9)
+			}
 		}
-		cv.fill(x0, by+2-lift, x1-x0+1, 15, false)
-		cv.rect(x0, by+2-lift, x1-x0+1, 15)
+		return
+	}
+	// code: lines (with indentation) type out over the first 7 s of each cycle
+	type codeLine struct{ indent, length int }
+	lines := []codeLine{{0, 30}, {1, 38}, {2, 26}, {2, 44}, {1, 8}}
+	shown := cycleT / 7 * float64(len(lines))
+	for i, l := range lines {
+		y := ly + 4 + i*4
+		w := l.length
+		if float64(i) > shown {
+			break
+		}
+		if float64(i+1) > shown { // the line being typed
+			w = int(float64(l.length) * (shown - float64(i)))
+			if cycle(t, 2.5, 2) == 0 { // blinking cursor
+				cv.fill(lx+4+l.indent*5+w+1, y-1, 2, 3, true)
+			}
+		}
+		// "words": dashes with gaps, like code at a glance
+		for x := 0; x < w; x++ {
+			if (x+i*3)%7 != 6 {
+				cv.set(lx+4+l.indent*5+x, y, true)
+			}
+		}
 	}
 }
 
@@ -327,6 +387,113 @@ func drawBreak(cv *canvas, t float64) {
 			y := my - 2 - k
 			if (k+cycle(t, 6, 9))%9 < 6 {
 				cv.set(x, y, true)
+			}
+		}
+	}
+}
+
+// drawMovie: watching something (screen sync is on). Eyes up at the screen with the
+// screen's light flickering in them, a bucket of popcorn, and a reaction every few seconds:
+// mostly calm watching, sometimes a surprised "o", sometimes a laugh.
+func drawMovie(cv *canvas, t float64) {
+	slot := int64(t / 6)
+	r := hash01(slot * 37)
+	react := "watch"
+	switch {
+	case r < 0.18:
+		react = "surprised"
+	case r < 0.36:
+		react = "laugh"
+	}
+	el := t - float64(slot)*6
+	for i, cx := range []float64{42, 86} {
+		switch react {
+		case "laugh":
+			bounce := 2 * math.Abs(math.Sin(el*9)) // giggling
+			eyeShape(cv, cx, 20-bounce, 28, 24, i*2-1, "happy")
+		case "surprised":
+			eyeShape(cv, cx, 19, 26, 30, i*2-1, "")
+		default:
+			h := 22.0
+			if bp := math.Mod(t, 7.3); bp < 0.14 { // the odd blink
+				h = math.Max(3, 22*math.Abs(bp-0.07)/0.07)
+			}
+			eyeShape(cv, cx, 20, 28, h, i*2-1, "")
+			// the screen's light flickers in the eyes: a dark glint that wanders
+			gx := int(cx) - 6 + cycle(t, 1.7, 4)*3
+			if h > 10 {
+				cv.rrect(gx, 14+cycle(t, 1.1, 2)*2, 5, 4, 1, false)
+			}
+		}
+	}
+	if react == "surprised" {
+		cv.rrect(60, 36, 8, 7, 3, true) // "o"
+		cv.rrect(62, 38, 4, 3, 1, false)
+	}
+	// popcorn bucket with stripes
+	bx, by := 50, 48
+	for y := 0; y < 16; y++ {
+		inset := y / 4 // narrower towards the bottom
+		for x := inset; x < 28-inset; x++ {
+			edge := y == 0 || y == 15 || x == inset || x == 27-inset
+			stripe := ((x-inset)*6/(28-2*inset))%2 == 0 // filled stripes that taper with the bucket
+			if edge || stripe {
+				cv.set(bx+x, by+y, true)
+			}
+		}
+	}
+	for k := 0; k < 5; k++ { // popcorn heaped on top
+		cv.rrect(bx+2+k*5, by-4+int(2*math.Sin(float64(k)*2.1)), 6, 5, 2, true)
+	}
+	// a kernel pops out every couple of seconds
+	if p := math.Mod(t, 2.6); p < 0.9 {
+		u := p / 0.9
+		side := 1.0
+		if hash01(int64(t/2.6)) < 0.5 {
+			side = -1
+		}
+		x := float64(bx+14) + side*u*22
+		y := float64(by-6) - 18*math.Sin(u*math.Pi)
+		cv.rrect(int(x), int(y), 3, 3, 1, true)
+	}
+}
+
+// drawWelcome: happy to see you. A bouncy dance with hearts floating up, and every few
+// seconds a "Welcome home!" banner.
+func drawWelcome(cv *canvas, el float64) {
+	beats := el * 2.2 // a lively ~130 BPM
+	if math.Mod(el, 9) > 6.5 {
+		msg := "Welcome home!"
+		if math.Mod(el, 18) > 9 {
+			msg = lumi + " missed you!"
+		}
+		for i, cx := range []float64{44, 84} {
+			eyeShape(cv, cx, 18-2*math.Abs(math.Sin(el*6)), 26, 24, i*2-1, "happy")
+		}
+		cv.text((oledW-textWidth(msg, 1))/2, 44, msg, 1)
+		return
+	}
+	ph := math.Mod(beats, 1)
+	bop := 6 * math.Pow(1-ph, 2.2)
+	sway := 12 * math.Sin(beats*math.Pi/2)
+	for i, cx := range []float64{38, 90} {
+		side := float64(i*2 - 1)
+		eyeShape(cv, cx+sway, 30-bop+side*3*math.Sin(beats*math.Pi/2), 36, 34, i*2-1, "happy")
+	}
+	for k := 0; k < 3; k++ { // hearts drifting up
+		p := math.Mod(el/3+float64(k)/3, 1)
+		x := []int{8, 112, 60}[k] + int(5*math.Sin(p*8+float64(k)))
+		y := 60 - int(p*62)
+		heart(cv, x, y)
+	}
+}
+
+func heart(cv *canvas, x, y int) {
+	rows := []string{".##.##.", "#######", "#######", ".#####.", "..###..", "...#..."}
+	for j, r := range rows {
+		for i, ch := range r {
+			if ch == '#' {
+				cv.set(x+i, y+j, true)
 			}
 		}
 	}

@@ -72,7 +72,7 @@ func TestBioBri(t *testing.T) {
 	initTimezone("Europe/Berlin")
 	at := func(s string) int {
 		tm, _ := time.ParseInLocation("2006-01-02 15:04", s, localTZ)
-		return bioBri(tm, 49.0, 8.4)
+		return bioBriRaw(tm, 49.0, 8.4)
 	}
 	if v := at("2026-06-21 13:00"); v != 100 {
 		t.Fatalf("summer noon %d", v)
@@ -91,5 +91,16 @@ func TestBioBri(t *testing.T) {
 func TestColdShift(t *testing.T) {
 	if coldShift(20) != 0 || coldShift(15) != 0 || coldShift(-5) != 700 || coldShift(-20) != 700 || coldShift(5) != 350 {
 		t.Fatal("cold shift curve")
+	}
+}
+
+func TestAutoMax(t *testing.T) {
+	settings.s.AutoMax = 30
+	defer func() { settings.s.AutoMax = 0 }()
+	if scaleBri(100) != 30 || scaleBri(55) != 17 || scaleBri(1) != 1 {
+		t.Fatalf("scale: %d %d %d", scaleBri(100), scaleBri(55), scaleBri(1))
+	}
+	if capBri(70) != 30 || capBri(16) != 16 {
+		t.Fatalf("cap: %d %d", capBri(70), capBri(16))
 	}
 }

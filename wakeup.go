@@ -36,6 +36,7 @@ func runSunrise(ctx context.Context, pool *bulbPool, c Config, dur time.Duration
 	for {
 		t := time.Since(start).Seconds() / dur.Seconds()
 		p := sunriseAt(t)
+		p["brightness"] = scaleBri(p["brightness"].(int))
 		if first {
 			p["device_on"] = true
 			first = false

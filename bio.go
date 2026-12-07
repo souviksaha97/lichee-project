@@ -60,9 +60,12 @@ func bioCTBase(t time.Time, lat, lon float64) int {
 	return int(math.Round(k/50) * 50)
 }
 
-// bioBri is the brightness for this moment: full by day, mellow (~18%) once the sun has
+// bioBri: the time-of-day brightness, capped to the automation maximum.
+func bioBri(t time.Time, lat, lon float64) int { return capBri(bioBriRaw(t, lat, lon)) }
+
+// bioBriRaw is the brightness for this moment: full by day, mellow (~18%) once the sun has
 // set, 12% by 22:00 and 10% at night, so the room winds down with you.
-func bioBri(t time.Time, lat, lon float64) int {
+func bioBriRaw(t time.Time, lat, lon float64) int {
 	el := sunElevation(t, lat, lon)
 	var b float64
 	switch {
@@ -95,6 +98,12 @@ func bioOverride(host string) {
 
 // bioOnLook makes a plain "switch on" come on at the right temperature straight away.
 func bioOnLook(c Config, host string, p map[string]any) {
+	if sleepModeOn() { // sleep mode: everything comes on dim and warm
+		delete(p, "hue")
+		delete(p, "saturation")
+		p["color_temp"], p["brightness"] = sleepCT, sleepBri
+		return
+	}
 	if !settings.get().Daylight.Biorhythm {
 		return
 	}
@@ -179,7 +188,10 @@ func runBiorhythm(c Config, pool *bulbPool) {
 
 // bioReset is the "back to biorhythm" button: bulbs that are on (all of them if none
 // is) go to the time-of-day white and follow the day again.
-func bioReset(pool *bulbPool, c Config) {
+func bioReset(pool *bulbPool, c Config) { bioResetLit(pool, c, true) }
+
+// bioResetLit: like bioReset; with switchOn false, bulbs that are off stay off.
+func bioResetLit(pool *bulbPool, c Config, switchOn bool) {
 	ct, bri := bioCT(time.Now(), c.Lat, c.Lon), bioBri(time.Now(), c.Lat, c.Lon)
 	on := []string{}
 	for _, b := range c.Bulbs {
@@ -189,6 +201,9 @@ func bioReset(pool *bulbPool, c Config) {
 	}
 	targets := on
 	if len(on) == 0 {
+		if !switchOn {
+			return
+		}
 		targets = c.Bulbs
 	}
 	for _, b := range targets {

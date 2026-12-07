@@ -51,11 +51,23 @@ func TestDisplayPreview(t *testing.T) {
 		bb := b
 		shots[fmt.Sprintf("dance-%.0f", b*10)] = func(cv *canvas) { drawDisco(cv, bb) }
 	}
-	for _, tt := range []float64{0.5, 1.8, 6.6*3 + 0.35} {
+	for _, tt := range []float64{3.1, 7.9, 9.5, 29.5} {
 		ts := tt
-		shots[fmt.Sprintf("study-%.0f", tt*10)] = func(cv *canvas) { drawStudy(cv, ts) }
+		shots[fmt.Sprintf("coding-%.0f", tt*10)] = func(cv *canvas) { drawCoding(cv, ts) }
 	}
 	shots["break-face"] = func(cv *canvas) { drawBreak(cv, 1.2) }
+	shots["thirsty"] = func(cv *canvas) { drawThirsty(cv, 4.3) }
+	for _, p := range []string{"shiver", "scared", "sweat", "party", "bored", "love"} {
+		pp := p
+		shots["persona-"+p] = func(cv *canvas) { drawPersona(cv, pp, 4.1) }
+	}
+	shots["persona-grumpy"] = func(cv *canvas) { drawGrumpy(cv, 1.2, "Globe was on!") }
+	shots["welcome-dance"] = func(cv *canvas) { drawWelcome(cv, 2.3) }
+	shots["welcome-text"] = func(cv *canvas) { drawWelcome(cv, 7.5) }
+	for _, tt := range []float64{0.4, 6*2 + 1, 6*7 + 1.5, 6*9 + 2.6*0 + 0.45} {
+		ts := tt
+		shots[fmt.Sprintf("movie-%.0f", tt*10)] = func(cv *canvas) { drawMovie(cv, ts) }
+	}
 	items := []bootItem{{"WiFi", bootOK, "192.168.178.110"}, {"Clock", bootOK, "21:47"}, {"Bulbs", bootOK, "2/2"},
 		{"Plugs", bootFail, "1/2"}, {"Weather", bootPending, ""}, {"Spotify", bootPending, ""}}
 	shots["boot"] = func(cv *canvas) { drawBootLog(cv, items, 1.3, 9) }
@@ -115,7 +127,7 @@ func TestAnimations32bit(t *testing.T) {
 	drawWifi(&cv, tt, false, "")
 	drawBootLog(&cv, items, tt, 5)
 	drawBreak(&cv, tt)
-	drawStudy(&cv, tt)
+	drawCoding(&cv, tt)
 	drawDisco(&cv, tt)
 	drawPomo(&cv, dispData{now: now, pomo: dispPomo{true, "work", 1, 4, now.Add(time.Minute), 25 * time.Minute}})
 	drawClock(&cv, dispData{now: now, wxOK: true, code: 63, day: true})

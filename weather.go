@@ -515,5 +515,6 @@ func bioLook(c Config, s DaylightSettings, l lookWB) lookWB {
 			l.Bri = bioBri(time.Now(), c.Lat, c.Lon)
 		}
 	}
+	l.Bri = capBri(l.Bri)
 	return l
 }

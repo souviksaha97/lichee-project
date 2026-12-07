@@ -32,6 +32,13 @@ self-signed certificate warning once).
   mellow 2700 K/18% once it's dark, 12% by 22:00, 2500 K/10% at night.
   Colder outside → warmer white (up to 700 K warmer at −5 °C; none above 15 °C). Only white-mode bulbs; a bulb
   you adjust yourself is left alone until switched off. **"Back to biorhythm"** button resets.
+- **Habit learning** (phase 1: recording): every action you take is logged with its context
+  (time, weekday, light outside, weather, home for how long, music, lights on) to
+  `/var/lib/presence-lights/habits.jsonl` on the board (last 5000). Patterns → suggestions → automatic
+  actions with undo come later. Pause it on the web page.
+- **Automations up to 30%** (slider on the web page): the brightest any automation goes.
+  Animated modes (fireplace, disco, sunrise, Pomodoro, screen sync) are scaled into that range;
+  steady levels (biorhythm, dusk lights, album colours) are capped. Manual changes aren't limited.
 - **Fade on/off**: 0/1/2/5/10 s, for web, arrival/leaving and dusk.
 - **Album colours**: while you're home and Spotify plays (any device), bulbs take the cover's
   colours, drifting slowly and breathing with the song's tempo. In daylight only bulbs already
@@ -40,19 +47,30 @@ self-signed certificate warning once).
 - **Now playing card** (top of the page): cover, progress/seek, play/pause/skip, shuffle,
   repeat, volume.
 - **Scenes** (one at a time; bulbs restored afterwards): Fireplace (cosy/lively, burn-down),
-  Wake-up light (sunrise ending at the alarm, scheduled days), Sleep timer (dims then off),
+  Wake-up light (sunrise ending at the alarm, scheduled days), Sleep mode (very low warm light; off after 15/30/60 min,
+  or until 07:00 / you stop it),
   Pomodoro (after dark: bright white while working, green on breaks; red flash at every phase
   change, day or night), Screen sync (bulbs follow the laptop screen, left/right halves).
 - **Plugs**: auto-off after N hours and/or daily at a time.
 - **Phone alerts** via ntfy (app → subscribe to the topic shown on the web page): "you left,
   Globe is still on" with buttons that switch it off from anywhere.
 - **Activity** list on the web page.
+- **Lumi** (the face on the display) has personalities: shivering below 0 °C, scared during
+  thunderstorms, sweating above 28 °C, partying on Friday/Saturday evenings, bored after 2 h
+  without you doing anything, heart eyes for liked Spotify songs (needs `user-library-read`:
+  re-run `tools/spotify-auth.py`), grumpy on return if a plug stayed on, and a water reminder
+  (face + phone notification with a Done button). Preview: `/api/mood` with shiver, scared,
+  sweat, party, bored, love, grumpy, water, welcome.
 - **OLED display** (SSD1306 128×64 on I2C: SCL → PE11, SDA → PE12, VCC → 3.3V): big clock
   with date and animated weather icon, Pomodoro countdown, now playing with a tempo-synced
-  equaliser, and a face with moods — happy when you come home, sad when lights go off or you
+  equaliser, and a face with moods — a 4-minute welcome-home dance when you arrive, sad when lights go off or you
   leave, asleep at night with the lights off, a waking-up stretch, dancing under a disco ball
-  in disco mode, and reading a book (work) or sipping a mug (break) during a Pomodoro.
-  Off while you're away, dimmed 22:00–07:00. Preview an expression:
+  in disco mode, coding on a laptop with builds passing or failing (work) or sipping a mug (break) during a Pomodoro, and
+  watching with popcorn while Screen sync runs (dimmed).
+  Standby: off while you're away; after lights off in the dark (or at night) the sleeping
+  face shows 5 min, then the display turns off; without WiFi, off after 2 min (both
+  adjustable on the web page). Wakes when lights come on, you arrive or a Pomodoro starts.
+  Dimmed 22:00–07:00. Preview an expression:
   `curl -XPOST -d '{"mood":"happy"}' http://<board>/api/mood` (happy, sad, sleep, wake).
 
 ## Files on the board

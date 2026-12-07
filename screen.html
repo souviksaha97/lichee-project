@@ -49,7 +49,7 @@
 
   <div class="card opt">
     <div class="chips" data-k="layout"><span class="lbl">Bulbs show</span><button data-v="split" class="active">Left / right</button><button data-v="same">Whole screen</button></div>
-    <div class="chips" data-k="speed"><span class="lbl">Reacts</span><button data-v="0.12">Calmly</button><button data-v="0.3" class="active">Normal</button><button data-v="0.65">Fast</button></div>
+    <div class="chips" data-k="speed"><span class="lbl">Reacts</span><button data-v="0.12">Calm (films)</button><button data-v="0.3" class="active">Normal</button><button data-v="0.65">Fast (games)</button></div>
     <div class="chips" data-k="bright"><span class="lbl">Brightness</span><button data-v="follow" class="active">Follows screen</button><button data-v="fixed">Steady</button></div>
     <div class="chips" data-k="debug"><span class="lbl">Debug</span><button data-v="off" class="active">Off</button><button data-v="on">On</button></div>
     <div class="chips" data-k="preview"><span class="lbl">Preview</span><button data-v="off" class="active">Off</button><button data-v="on">On</button></div>
@@ -183,7 +183,7 @@ async function send(out) {
   const t0 = performance.now();
   try {
     const r = await fetch("/api/screen", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ bulbs: out.map(({ h, s, b }) => ({ h, s, b })) }) });
+      body: JSON.stringify({ bulbs: out.map(({ h, s, b }) => ({ h, s, b })), speed: opt.speed }) });
     if (!r.ok) throw new Error(await r.text());
     dbg.posts++; dbg.rtt.push(performance.now() - t0); if (dbg.rtt.length > 500) dbg.rtt.shift();
     if (dbg.pendingCut && dbg.pendingCut.near) { dbg.settle.push(performance.now() - dbg.pendingCut.t); dbg.pendingCut = null; }

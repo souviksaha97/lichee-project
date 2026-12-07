@@ -105,6 +105,9 @@
   .hours div { flex: 1 0 46px; text-align: center; font-size: 12px; color: var(--muted); padding: 6px 0; border-radius: 10px; line-height: 1.5; }
   .hours div b { display: block; font-size: 18px; font-weight: normal; }
   .hours div.dk { background: rgba(255, 196, 90, .13); color: #ffd58a; }
+  #habits-dot.on { background: #c9a7ff; box-shadow: 0 0 10px #c9a7ff; }
+  #water-dot.on { background: #6ec6ff; box-shadow: 0 0 10px #6ec6ff; }
+  #disp-dot.on { background: #9fd4ff; box-shadow: 0 0 10px #9fd4ff; }
   #wx-dot.on { background: #ffd58a; box-shadow: 0 0 10px #ffd58a; }
   .sunpt { display: grid; gap: 6px; }
   .sunpt .formrow { justify-content: space-between; font-size: 14px; }
@@ -125,6 +128,10 @@
   .biobtn { width: 100%; margin: -8px 0 16px; display: flex; justify-content: space-between; align-items: center;
             background: linear-gradient(90deg, rgba(255,190,120,.14), rgba(255,230,200,.06)); }
   .biobtn span { color: var(--muted); font-size: 14px; }
+  #album.np-dup { display: none; }
+  .automax { display: block; margin: -6px 0 14px; font-size: 14px; color: var(--muted); }
+  .automax input { width: 100%; accent-color: var(--accent); }
+  .automax b { color: var(--text); font-weight: 600; }
   .fade-row { margin: -6px 0 18px; }
   .credit { font-size: 12px; color: var(--muted); }
   .credit a { color: inherit; }
@@ -211,6 +218,8 @@
     <button onclick="setAll(false)">All lights off</button>
   </div>
   <button class="biobtn" id="bio-btn" onclick="bioReset()">Back to biorhythm <span id="bio-btn-v"></span></button>
+  <label class="slider automax">Automations up to <b id="automax-v">30%</b>
+    <input type="range" id="automax" min="5" max="100" step="5" value="30"></label>
   <div class="chips fade-row" data-group="fade"><span class="lbl">Fade on/off</span><button data-v="0">Off</button><button data-v="1">1 s</button><button data-v="2" class="active">2 s</button><button data-v="5">5 s</button><button data-v="10">10 s</button></div>
   <div id="bulbs"></div>
   <h2 id="plugs-h" class="hidden">Plugs</h2>
@@ -262,12 +271,12 @@
   <section class="bulb scene" id="sleep">
     <div class="top">
       <div class="dot" id="sleep-dot"></div>
-      <div class="grow"><div class="name">Sleep timer</div><div class="sub" id="sleep-sub">Off</div></div>
+      <div class="grow"><div class="name">Sleep mode</div><div class="sub" id="sleep-sub">Off</div></div>
       <button class="go" id="sleep-go">Start</button>
     </div>
     <div class="opts" id="sleep-opts">
       <div class="chips" data-group="sleep-min">
-        <button data-v="15">15 min</button><button data-v="30" class="active">30 min</button><button data-v="45">45 min</button><button data-v="60">1 h</button><button data-v="90">1.5 h</button>
+        <span class="lbl">Lights off after</span><button data-v="15">15 min</button><button data-v="30" class="active">30 min</button><button data-v="60">1 h</button><button data-v="0">Until I stop</button>
       </div>
     </div>
   </section>
@@ -287,6 +296,21 @@
       <div class="chips" data-group="pomo-break"><span class="lbl">Break</span><button data-v="5" class="active">5 min</button><button data-v="10">10 min</button></div>
       <div class="chips" data-group="pomo-rounds"><span class="lbl">Rounds</span><button data-v="2">2</button><button data-v="4" class="active">4</button><button data-v="0">Until I stop</button></div>
       <label class="check"><input type="checkbox" id="pomo-notify"> Also notify my phone</label>
+    </div>
+  </section>
+  <section class="bulb scene" id="water">
+    <div class="top">
+      <div class="dot" id="water-dot"></div>
+      <div class="grow"><div class="name">Drink water</div><div class="sub" id="water-sub">…</div></div>
+      <label class="switch"><input type="checkbox" id="water-on"><span></span></label>
+    </div>
+    <div class="opts">
+      <div class="chips" data-group="water-every"><span class="lbl">Every</span><button data-v="60">1 h</button><button data-v="90" class="active">1.5 h</button><button data-v="120">2 h</button></div>
+      <div class="formrow">
+        <label>From <input type="time" id="water-from" value="09:00"></label>
+        <label>to <input type="time" id="water-to" value="22:00"></label>
+      </div>
+      <div class="row tight"><button id="water-drank">💧 I drank some</button><button id="water-test">Remind me now</button></div>
     </div>
   </section>
   <a class="bulb scene linkcard" id="screen-link" href="/screen">
@@ -315,6 +339,27 @@
       <label class="check"><input type="checkbox" id="wx-weather"> Clouds and rain make it dark earlier</label>
       <label class="check"><input type="checkbox" id="wx-auto"> Switch lights on when it gets dark while I'm home</label>
       <div class="credit">Highlighted hours need light. Light outside is estimated from the sun and the forecast. Forecast by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a></div>
+    </div>
+  </section>
+  <h2>Display</h2>
+  <section class="bulb scene" id="disp">
+    <div class="top">
+      <div class="dot" id="disp-dot"></div>
+      <div class="grow"><div class="name">Lumi · display</div><div class="sub" id="disp-sub"></div></div>
+      <label class="switch"><input type="checkbox" id="disp-on"><span></span></label>
+    </div>
+    <div class="opts">
+      <label class="check"><input type="checkbox" id="disp-face"> Show the face now and then</label>
+      <div class="chips" data-group="disp-sleep"><span class="lbl">Lights off &amp; dark: off after</span><button data-v="1">1 min</button><button data-v="5" class="active">5 min</button><button data-v="15">15 min</button><button data-v="0">Never</button></div>
+      <div class="chips" data-group="disp-wifi"><span class="lbl">No WiFi: off after</span><button data-v="1">1 min</button><button data-v="2" class="active">2 min</button><button data-v="10">10 min</button><button data-v="0">Never</button></div>
+      <div class="credit">Always off while you're away. Wakes up when lights come on, you get home, or a Pomodoro starts.</div>
+    </div>
+  </section>
+  <section class="bulb scene" id="habits">
+    <div class="top">
+      <div class="dot" id="habits-dot"></div>
+      <div class="grow"><div class="name">Learning your habits</div><div class="sub" id="habits-sub">…</div></div>
+      <label class="switch"><input type="checkbox" id="habits-on"><span></span></label>
     </div>
   </section>
   <h2 id="ntfy-h" class="hidden">Phone alerts</h2>
@@ -476,6 +521,20 @@ async function refresh(force) {
     `${s.dark ? `dark outside (${s.dark_reason || "sun is down"})` : "daylight"} · sun ${s.sun}°`;
   if (s.weather) paintWeather(s.weather, s.dark);
   if (s.pomodoro) paintPomo(s.pomodoro);
+  if (s.display) paintDisplay(s.display);
+  if (s.water) paintWater(s.water);
+  if (s.habits) {
+    const h = s.habits, days = h.since ? Math.max(1, Math.round((Date.now() / 1000 - h.since) / 86400)) : 0;
+    document.getElementById("habits-dot").classList.toggle("on", h.on);
+    document.getElementById("habits-sub").textContent = !h.on ? "Paused · nothing is recorded"
+      : h.count ? `${h.count} action${h.count === 1 ? "" : "s"} recorded over ${days} day${days === 1 ? "" : "s"} · suggestions start after ~2 weeks`
+      : "Recording what you do (on the board only) · suggestions start after ~2 weeks";
+    document.getElementById("habits-on").checked = h.on;
+  }
+  if (s.auto_max && !(Date.now() < autoMaxEditing)) {
+    document.getElementById("automax").value = s.auto_max;
+    document.getElementById("automax-v").textContent = s.auto_max + "%";
+  }
   if (s.fade !== undefined && !(Date.now() < fadeEditing))
     document.querySelectorAll('.chips[data-group="fade"] button').forEach(b => b.classList.toggle("active", +b.dataset.v === s.fade));
   animating = !!(s.effect && s.effect.name) || !!(s.album && s.album.active) || !!(s.pomodoro && s.pomodoro.running);
@@ -586,8 +645,9 @@ function paintSleep(e) {
   const go = document.getElementById("sleep-go");
   go.textContent = on ? "Cancel" : "Start"; go.classList.toggle("stop", on);
   document.getElementById("sleep-opts").classList.toggle("hidden", on);
-  document.getElementById("sleep-sub").textContent = on ? `Lights dim and switch off at ${hhmm(e.ends_at)}`
-    : (e.name ? `Off · ${e.label} is running` : "Off · lights slowly dim, then switch off");
+  document.getElementById("sleep-sub").textContent = on
+    ? (e.ends_at ? `Dim warm light · off at ${hhmm(e.ends_at)}` : "Dim warm light · until 07:00 or you stop it")
+    : (e.name ? `Off · ${e.label} is running` : "Off · very low warm light, then off (or until you stop it)");
 }
 document.getElementById("sleep-go").onclick = async () => {
   busyUntil = Date.now() + 3000;
@@ -599,13 +659,15 @@ document.getElementById("sleep-go").onclick = async () => {
 
 // ---------- now playing ----------
 const PLAY_SVG = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>', PAUSE_SVG = '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
-let np = null, npBusy = 0, npSeeking = false, npVolEditing = 0, lastArt = "";
+let npShown = false, np = null, npBusy = 0, npSeeking = false, npVolEditing = 0, lastArt = "";
 const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 function npPos() { return !np ? 0 : Math.min(np.duration_ms, np.progress_ms + (np.playing ? Date.now() - np.at : 0)); }
 function paintPlayer(p) {
   np = p; np.at = Date.now();
   const show = p.active && !!p.title;
   document.getElementById("np").classList.toggle("hidden", !show);
+  npShown = show; // the now-playing card has the album-colours switch: no need for the scene card too
+  document.getElementById("album").classList.toggle("np-dup", show);
   if (!show) return;
   if (p.art !== lastArt) {
     lastArt = p.art;
@@ -824,7 +886,63 @@ document.getElementById("fire-go").onclick = async () => {
 
 refresh(true);
 // every 2 s while lights are animating (album, scenes, screen sync), else every 10 s
-let lastRefresh = 0, animating = false, lastActivity = 0, fadeEditing = 0;
+let lastRefresh = 0, animating = false, lastActivity = 0, fadeEditing = 0, autoMaxEditing = 0;
+const autoMax = document.getElementById("automax");
+autoMax.oninput = () => { autoMaxEditing = Date.now() + 4000; document.getElementById("automax-v").textContent = autoMax.value + "%"; };
+autoMax.onchange = () => { autoMaxEditing = Date.now() + 4000; api("/api/automax", { value: +autoMax.value }).catch(e => document.getElementById("err").textContent = "Error: " + e.message); };
+
+document.getElementById("habits-on").onchange = ev => api("/api/habits", { on: ev.target.checked }).then(() => refresh(true));
+
+// ---------- water ----------
+let waterEditing = 0;
+function paintWater(w) {
+  const s = w.settings;
+  document.getElementById("water-dot").classList.toggle("on", s.enabled);
+  document.getElementById("water-sub").textContent = (s.enabled
+    ? `Next reminder about ${hhmm(w.next_at)} (when you're home, ${s.from}–${s.to})` : "Off") +
+    ` · ${w.today} glass${w.today === 1 ? "" : "es"} today`;
+  if (Date.now() < waterEditing) return;
+  document.getElementById("water-on").checked = s.enabled;
+  document.getElementById("water-from").value = s.from;
+  document.getElementById("water-to").value = s.to;
+  document.querySelectorAll('.chips[data-group="water-every"] button').forEach(b => b.classList.toggle("active", +b.dataset.v === s.every));
+}
+async function saveWater(body) {
+  waterEditing = Date.now() + 4000;
+  try { paintWater(await api("/api/water", body)); } catch (e) { document.getElementById("err").textContent = "Error: " + e.message; }
+}
+document.getElementById("water-on").onchange = ev => saveWater({ enabled: ev.target.checked });
+document.getElementById("water-from").onchange = ev => saveWater({ from: ev.target.value });
+document.getElementById("water-to").onchange = ev => saveWater({ to: ev.target.value });
+document.getElementById("water-drank").onclick = () => saveWater({ action: "drank" });
+document.getElementById("water-test").onclick = () => saveWater({ action: "test" });
+document.querySelector('.chips[data-group="water-every"]').addEventListener("click", ev => {
+  if (ev.target.dataset.v) setTimeout(() => saveWater({ every: +chip("water-every") }), 0);
+});
+
+// ---------- display ----------
+let dispEditing = 0;
+function paintDisplay(d) {
+  const why = { away: "standby · you're away", asleep: "standby · lights off, it's dark", wifi: "standby · no WiFi", off: "switched off" };
+  document.getElementById("disp-dot").classList.toggle("on", d.on);
+  document.getElementById("disp-sub").textContent = d.on ? "On" : (why[d.reason] || "standby");
+  if (Date.now() < dispEditing) return;
+  document.getElementById("disp-on").checked = d.settings.on;
+  document.getElementById("disp-face").checked = d.settings.face;
+  for (const [g, v] of [["disp-sleep", d.settings.sleep_minutes], ["disp-wifi", d.settings.wifi_minutes]])
+    document.querySelectorAll(`.chips[data-group="${g}"] button`).forEach(b => b.classList.toggle("active", +b.dataset.v === v));
+}
+async function saveDisplay(body) {
+  dispEditing = Date.now() + 4000;
+  try { await api("/api/display", body); } catch (e) { document.getElementById("err").textContent = "Error: " + e.message; }
+  setTimeout(() => refresh(true), 800);
+}
+document.getElementById("disp-on").onchange = ev => saveDisplay({ on: ev.target.checked });
+document.getElementById("disp-face").onchange = ev => saveDisplay({ face: ev.target.checked });
+for (const [g, key] of [["disp-sleep", "sleep_minutes"], ["disp-wifi", "wifi_minutes"]])
+  document.querySelector(`.chips[data-group="${g}"]`).addEventListener("click", ev => {
+    if (ev.target.dataset.v) setTimeout(() => saveDisplay({ [key]: +chip(g) }), 0);
+  });
 
 // ---------- pomodoro ----------
 let pomoS = null;
