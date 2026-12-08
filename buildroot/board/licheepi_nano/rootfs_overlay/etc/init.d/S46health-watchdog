@@ -1,0 +1,14 @@
+#!/bin/sh
+# Watches memory, swap and CPU load; clears caches / restarts the program / reboots if needed.
+PIDFILE=/var/run/health-watchdog.pid
+case "$1" in
+  start)
+    printf "Starting health-watchdog: "
+    start-stop-daemon -S -b -m -p $PIDFILE -x /usr/sbin/health-watchdog
+    echo OK ;;
+  stop)
+    printf "Stopping health-watchdog: "
+    start-stop-daemon -K -q -p $PIDFILE; rm -f $PIDFILE
+    echo OK ;;
+  restart) $0 stop; sleep 1; $0 start ;;
+esac

@@ -1,0 +1,70 @@
+#!/bin/sh
+# WiFi watchdog: if the board can't reach the router for a while, restart the WiFi, and if
+# that doesn't help, reboot. Runs on its own (started by S45wifi-watchdog), so it also works
+# when WiFi never came up at boot or the lights program isn't running.
+#
+# Down 5 min: restart WiFi (S39wifi also resets the dongle). Down 10 min: reboot.
+# Repeated reboots that don't fix it (router off?) wait longer each time: 10, 20, 40, 60 min.
+# Tunable for testing: CHECK (s), RESET_MIN, REBOOT_MIN, DRY_RUN=1, GW=<ip>.
+
+CHECK=${CHECK:-30}
+RESET_MIN=${RESET_MIN:-5}
+REBOOT_MIN=${REBOOT_MIN:-10}
+STATE=/var/lib/wifi-watchdog
+ACT=/var/lib/presence-lights/activity.jsonl
+mkdir -p $STATE
+
+log() {
+	logger -t wifi-watchdog "$1"
+	echo "wifi-watchdog: $1"
+	# also on the web page's Activity list (only with a real clock)
+	now=$(date +%s)
+	[ "$now" -gt 1700000000 ] && [ -d "$(dirname $ACT)" ] && echo "{\"t\":$now,\"msg\":\"$1\"}" >> $ACT
+}
+
+gateway() {
+	[ -n "$GW" ] && { echo "$GW"; return; }
+	g=$(ip route 2>/dev/null | awk '/^default/ {print $3; exit}')
+	[ -z "$g" ] && g=$(sed -n 's/.*"gateway": *"\([^"]*\)".*/\1/p' /etc/presence-lights.json 2>/dev/null)
+	echo "$g"
+}
+
+online() {
+	ip -4 addr show wlan0 2>/dev/null | grep -q "inet " || return 1
+	g=$(gateway)
+	[ -z "$g" ] && return 1
+	arping -c 2 -w 4 -I wlan0 "$g" >/dev/null 2>&1 || ping -c 1 -W 3 "$g" >/dev/null 2>&1
+}
+
+boots=$(cat $STATE/boots 2>/dev/null || echo 0)
+down_since=""
+reset_done=0
+while :; do
+	if online; then
+		if [ -n "$down_since" ]; then
+			log "WiFi back after $(( ($(date +%s) - down_since) / 60 )) min"
+		fi
+		down_since=""; reset_done=0
+		[ "$boots" != 0 ] && { boots=0; echo 0 > $STATE/boots; }
+	else
+		now=$(date +%s)
+		[ -z "$down_since" ] && down_since=$now
+		down=$(( (now - down_since) / 60 ))
+		# patience grows with each reboot that didn't help: 10, 20, 40, 60 min
+		limit=$REBOOT_MIN
+		i=0; while [ $i -lt "$boots" ] && [ $limit -lt 60 ]; do limit=$((limit * 2)); i=$((i + 1)); done
+		[ $limit -gt 60 ] && limit=60
+		if [ $down -ge "$RESET_MIN" ] && [ $reset_done = 0 ]; then
+			log "No WiFi for $down min: restarting WiFi"
+			reset_done=1
+			[ -z "$DRY_RUN" ] && { /etc/init.d/S39wifi stop; /etc/init.d/S39wifi start; }
+		fi
+		if [ $down -ge $limit ]; then
+			boots=$((boots + 1)); echo $boots > $STATE/boots
+			log "No WiFi for $down min: restarting the board"
+			if [ -n "$DRY_RUN" ]; then echo "(dry run: would reboot now)"; exit 0; fi
+			sync; reboot; exit 0
+		fi
+	fi
+	sleep "$CHECK"
+done

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Restart WiFi, then the board, when the router can't be reached for a long time.
+PIDFILE=/var/run/wifi-watchdog.pid
+case "$1" in
+  start)
+    printf "Starting wifi-watchdog: "
+    start-stop-daemon -S -b -m -p $PIDFILE -x /usr/sbin/wifi-watchdog
+    echo OK ;;
+  stop)
+    printf "Stopping wifi-watchdog: "
+    start-stop-daemon -K -q -p $PIDFILE; rm -f $PIDFILE
+    echo OK ;;
+  restart) $0 stop; sleep 1; $0 start ;;
+esac

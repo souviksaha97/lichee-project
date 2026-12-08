@@ -65,7 +65,11 @@ func (n *notifier) leftAlert(pool *bulbPool) {
 		return
 	}
 	on := []bulbState{}
+	rules := settings.get().PlugRules
 	for _, p := range n.c.Plugs {
+		if rules[p].LeaveOff {
+			continue // it switches itself off: nothing to warn about
+		}
 		if s := pool.state(p, "plug"); s.Online && s.On {
 			on = append(on, s)
 		}

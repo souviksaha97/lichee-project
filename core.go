@@ -45,6 +45,8 @@ type AlarmSettings struct {
 type PlugRule struct {
 	MaxHours float64 `json:"max_hours"` // switch off this long after it was switched on (0 = never)
 	OffAt    string  `json:"off_at"`    // daily "HH:MM" switch-off (empty = never)
+	LeaveOff bool    `json:"leave_off"` // switch off when you leave
+	SleepOff bool    `json:"sleep_off"` // switch off when you go to sleep
 }
 
 type Settings struct {
@@ -57,6 +59,9 @@ type Settings struct {
 	Water     WaterSettings       `json:"water"`
 	AutoMax   int                 `json:"auto_max"` // max brightness (%) the automations use
 	Habits    bool                `json:"habits"`   // record actions for habit learning
+	// automatic low / medium / high power modes
+	PowerModes bool          `json:"power_modes"`
+	Vinyl      VinylSettings `json:"vinyl"`
 }
 
 // scaleBri maps an animation's 1–100% range onto 1–AutoMax%, keeping its ups and downs
@@ -89,15 +94,17 @@ var settings = &settingsStore{}
 func (st *settingsStore) load(path string) {
 	st.path = path
 	st.s = Settings{
-		Alarm:     AlarmSettings{Time: "07:00", Days: []int{1, 2, 3, 4, 5}, Minutes: 20, HomeOnly: true},
-		PlugRules: map[string]PlugRule{},
-		LeftAlert: true,
-		Fade:      FadeSettings{Seconds: 2},
-		AutoMax:   30,
-		Habits:    true,
-		Water:     WaterSettings{Enabled: true, Every: 90, From: "09:00", To: "22:00"},
-		Display:   DisplaySettings{On: true, Face: true, SleepMinutes: 5, WifiMinutes: 2},
-		Daylight:  DaylightSettings{Weather: true, SunPoint: -2, AutoOn: true, Biorhythm: true, ColdWarm: true},
+		Alarm:      AlarmSettings{Time: "07:00", Days: []int{1, 2, 3, 4, 5}, Minutes: 20, HomeOnly: true},
+		PlugRules:  map[string]PlugRule{},
+		LeftAlert:  true,
+		Fade:       FadeSettings{Seconds: 2},
+		AutoMax:    30,
+		Habits:     true,
+		PowerModes: true,
+		Vinyl:      VinylSettings{Lounge: true},
+		Water:      WaterSettings{Enabled: true, Every: 90, From: "09:00", To: "22:00"},
+		Display:    DisplaySettings{On: true, Face: true, SleepMinutes: 5, WifiMinutes: 2},
+		Daylight:   DaylightSettings{Weather: true, SunPoint: -2, AutoOn: true, Biorhythm: true, ColdWarm: true},
 	}
 	if b, err := os.ReadFile(path); err == nil {
 		if err := json.Unmarshal(b, &st.s); err != nil {

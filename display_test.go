@@ -23,7 +23,7 @@ func TestDisplayPreview(t *testing.T) {
 	dr.code, dr.day = 63, true
 	shots["clock-rain"] = func(cv *canvas) { drawClock(cv, dr) }
 	dp := d
-	dp.pomo = dispPomo{true, "work", 2, 4, time.Now().Add(14*time.Minute + 32*time.Second), 25 * time.Minute}
+	dp.pomo = dispPomo{true, "work", 2, 4, time.Now().Add(14*time.Minute + 32*time.Second), 25 * time.Minute, 1}
 	shots["pomo"] = func(cv *canvas) { drawPomo(cv, dp) }
 	db := dp
 	db.pomo.phase, db.pomo.endsAt, db.pomo.total = "break", time.Now().Add(3*time.Minute+5*time.Second), 5*time.Minute
@@ -57,6 +57,20 @@ func TestDisplayPreview(t *testing.T) {
 	}
 	shots["break-face"] = func(cv *canvas) { drawBreak(cv, 1.2) }
 	shots["thirsty"] = func(cv *canvas) { drawThirsty(cv, 4.3) }
+	shots["turntable"] = func(cv *canvas) { drawTurntable(cv, 1.3) }
+	for _, f := range []float64{0.04, 0.18, 0.5, 0.95} {
+		ff := f
+		shots[fmt.Sprintf("tree-%02.0f", f*100)] = func(cv *canvas) { drawGrowingTree(cv, ff, 2, 1) }
+	}
+	shots["forest-record"] = func(cv *canvas) { drawForest(cv, 4, true, 4, 3) }
+	shots["forest-1"] = func(cv *canvas) { drawForest(cv, 1, false, 5, 3) }
+	for _, a := range activities {
+		for _, el := range []float64{0.8, 2.0, 3.4, 5.5} {
+			aa, ee := a, el
+			shots[fmt.Sprintf("act-%s-%02.0f", a, el*10)] = func(cv *canvas) { drawActivity(cv, aa, ee) }
+		}
+	}
+	shots["vinyl-lumi"] = func(cv *canvas) { drawVinylLumi(cv, 0.4) }
 	for _, p := range []string{"shiver", "scared", "sweat", "party", "bored", "love"} {
 		pp := p
 		shots["persona-"+p] = func(cv *canvas) { drawPersona(cv, pp, 4.1) }
@@ -129,6 +143,6 @@ func TestAnimations32bit(t *testing.T) {
 	drawBreak(&cv, tt)
 	drawCoding(&cv, tt)
 	drawDisco(&cv, tt)
-	drawPomo(&cv, dispData{now: now, pomo: dispPomo{true, "work", 1, 4, now.Add(time.Minute), 25 * time.Minute}})
+	drawPomo(&cv, dispData{now: now, pomo: dispPomo{true, "work", 1, 4, now.Add(time.Minute), 25 * time.Minute, 0}})
 	drawClock(&cv, dispData{now: now, wxOK: true, code: 63, day: true})
 }

@@ -5,6 +5,8 @@ that runs two Tapo colour bulbs and two Tapo plugs: lights off when you leave, o
 home after dark, a web page to control everything, and a set of scenes.
 
 Web page: **http://192.168.178.110** (add it to the phone's home screen; no password).
+Tabs: **Home** (active scene on top, lights, plugs, activity), **Scenes**, **Lumi** (display,
+faces, habits), **Settings**. Link straight to a tab with `#scenes`, `#lumi` or `#settings`.
 Screen sync needs the secure page: **https://192.168.178.110/screen** (accept the
 self-signed certificate warning once).
 
@@ -49,9 +51,21 @@ self-signed certificate warning once).
 - **Scenes** (one at a time; bulbs restored afterwards): Fireplace (cosy/lively, burn-down),
   Wake-up light (sunrise ending at the alarm, scheduled days), Sleep mode (very low warm light; off after 15/30/60 min,
   or until 07:00 / you stop it),
-  Pomodoro (after dark: bright white while working, green on breaks; red flash at every phase
+  Pomodoro (after dark: biorhythm white while working, green on breaks — change the lights
+  yourself and it leaves them to you for the session; red flash at every phase
   change, day or night), Screen sync (bulbs follow the laptop screen, left/right halves).
-- **Plugs**: auto-off after N hours and/or daily at a time.
+- **Power modes** (automatic, can be switched off in the Display card): *low* when you're
+  away or asleep (display off, no Spotify checks, background adjustments every 60 s), *medium*
+  at home with the lights not animating (display at 5 fps, Spotify every 15 s until music plays),
+  *high* while lights animate (album colours, disco, fireplace, screen sync, sunrise).
+- **Vinyl** (record player on the Music plug): plug on and Spotify not active (playing or
+  paused in the last 10 min) = a record. After dark the lamps glow a slow warm amber, or the
+  colours of the album you pick under "What's on the platter?" (Spotify search). Lumi shows a
+  spinning record. Sleep mode switches "off when I sleep" plugs off at the end of its timer (or
+  after 45 min without one), so the last record finishes.
+- **Plugs**: auto-off after N hours and/or daily at a time, and optionally off when you leave
+  or go to sleep (sleep mode, or 01:00–06:00 with all bulbs off). While you sleep the board
+  also stops polling Spotify. (WiFi power-save isn't supported by the rtl8xxxu driver.)
 - **Phone alerts** via ntfy (app → subscribe to the topic shown on the web page): "you left,
   Globe is still on" with buttons that switch it off from anywhere.
 - **Activity** list on the web page.
@@ -61,6 +75,14 @@ self-signed certificate warning once).
   re-run `tools/spotify-auth.py`), grumpy on return if a plug stayed on, and a water reminder
   (face + phone notification with a Done button). Preview: `/api/mood` with shiver, scared,
   sweat, party, bored, love, grumpy, water, welcome.
+- **Lumi's game**: points and streaks for good habits (+5 per glass of water up to 8, +10 at
+  6 glasses, +10 per Pomodoro tree, +10 for sleep mode 21:00–00:30); streaks Hydrated, Focused
+  (weekends don't break it), Good night, with records. Each finished Pomodoro work phase grows a
+  tree on the display (a skipped one withers); after the session Lumi shows the forest and the
+  best-session record. Saved in `/var/lib/presence-lights/game.json`.
+- **Lumi's little life**: 6-second scenes of a tiny Lumi doing dishes, laundry, football,
+  watering the orchid, flipping pancakes, skateboarding, painting and juggling. Each minute is
+  52 s of clock, then 8 s of Lumi (an activity one minute, eyes or a personality the next).
 - **OLED display** (SSD1306 128×64 on I2C: SCL → PE11, SDA → PE12, VCC → 3.3V): big clock
   with date and animated weather icon, Pomodoro countdown, now playing with a tempo-synced
   equaliser, and a face with moods — a 4-minute welcome-home dance when you arrive, sad when lights go off or you
@@ -128,6 +150,78 @@ python3 tools/spotify-auth.py <client_id> /tmp/spotify.json     # log in in the 
 scp /tmp/spotify.json root@192.168.178.110:/etc/spotify.json && rm /tmp/spotify.json
 ssh root@192.168.178.110 'chmod 600 /etc/spotify.json; /etc/init.d/S60presence-lights restart'
 ```
+
+## Getting started with the code
+
+One Go program (`package main`, no frameworks) runs everything on the board: it talks to the
+Tapo devices, Spotify, Open-Meteo and ntfy over the network, drives the OLED over I2C, and
+serves the web page. Everything is in memory except a few small files on the SD card.
+
+### How it fits together
+
+```
+main()                                  main.go
+ ├─ runDisplay        OLED screens       display.go, mood.go, persona.go, activities.go, boot.go
+ ├─ runBootChecks     start-up checklist boot.go
+ ├─ startWeb          HTTP + HTTPS API   web.go (+ index.html, screen.html embedded)
+ ├─ runAlbumMode      Spotify → colours  spotify.go, player.go, rhythm.go
+ ├─ runDaylight       weather, darkness  weather.go
+ ├─ runBiorhythm      time-of-day white  bio.go
+ ├─ runAlarmScheduler wake-up light      wakeup.go
+ ├─ runPlugRules      plug auto-off      timers.go
+ ├─ runWater          water reminder     water.go
+ ├─ runEco            sleep, power modes eco.go
+ ├─ runVinyl          record player      vinyl.go
+ └─ presence loop     phone on WiFi?     main.go (arrive → lights on, leave → off)
+```
+
+Each `run…` is a goroutine with its own loop (`for { time.Sleep(…) … }`). They share a few
+global states, each with its own mutex: `presence`, `album`, `pomo`, `daylight`, `vinyl`,
+`settings`, `effects`, `game`.
+
+### Key ideas
+
+- **Talking to devices** — `bulbPool` (web.go) keeps one encrypted KLAP session per Tapo device
+  (main.go: `klapConnect`) and a per-device lock. `pool.call(host, "set_device_info", params)`
+  changes a bulb; `pool.state()` reads one; `pool.view()` returns the cached state (fast, for
+  the web page).
+- **One scene at a time** — `effects` (core.go) runs fireplace, sleep mode, screen sync, the
+  wake-up light, the vinyl glow and Pomodoro looks. `effects.start(…, fn)` snapshots the bulbs,
+  stops whatever ran before and runs `fn`; `effects.stop(pool, restore)` ends it. Background
+  loops (album colours, biorhythm, dusk lights) step aside while a scene runs.
+- **Settings** — `settings` (core.go) is saved to `/etc/presence-lights-settings.json` on every
+  change; defaults live in `settingsStore.load`. Secrets are only in `/etc/presence-lights.json`
+  (`Config`, main.go).
+- **Brightness** — automations go through `scaleBri` (animations) or `capBri` (steady levels)
+  so they stay under the "Automations up to" limit; `glider` (glide.go) smooths colour changes.
+- **The display** — `runDisplay` builds a `dispData` snapshot ~10× a second, `pickScreen`
+  chooses what to show, `renderScreen` draws into a 128×64 `canvas` (oled.go), and the driver
+  only sends it when it changed. Expressions are "moods" (`setMood("happy", 10*time.Second)`),
+  drawn by `drawMood`.
+- **The web page** — plain HTML/JS in `index.html`, embedded into the binary. It polls
+  `GET /api/state` (everything the page shows) and calls `POST /api/<feature>` for actions.
+
+### Common changes
+
+| You want to… | Where |
+|---|---|
+| Add a setting | field in `Settings` (core.go) + default in `load` + a `POST` handler in web.go + a control in index.html |
+| Add an API endpoint | `mux.HandleFunc("/api/…", auth(…))` in `startWeb` (web.go) |
+| Add a scene | a `start…` func using `effects.start` (see fireplace.go), an endpoint, a card in index.html |
+| Add a face or activity | a `draw…` func (mood.go / activities.go), a case in `drawMood`, a duration in `/api/mood`, a button in the faces grid |
+| Show something on `/api/state` | add a key in the `/api/state` handler (web.go) |
+| Change when the display shows what | `pickScreen` (display.go) |
+
+### Testing
+
+```sh
+go test ./...                      # unit tests (colour maths, sun/biorhythm curves, gliding…)
+GOARCH=386 go test ./...           # as 32-bit, like the board: catches int overflows
+PREVIEW_DIR=/tmp/oled go test -run Preview ./...   # every screen rendered to PNG to look at
+```
+
+Then `tools/deploy.sh` and watch `tail -f /var/log/presence-lights.log` on the board. Faces
+can be tried on the real display with `curl -XPOST -d '{"mood":"party"}' http://<board>/api/mood`.
 
 ## Buildroot (OS image)
 
@@ -267,10 +361,16 @@ old one as `zImage.old`.
   first (FAT) partition rename `boot/zImage.old` to `boot/zImage`. Or on serial (115200),
   type `stop` during autoboot and run:
   `load mmc 0:1 0x80008000 /boot/zImage.old; load mmc 0:1 0x80C00000 /boot/suniv-f1c100s-licheepi-nano.dtb; bootz 0x80008000 - 0x80C00000`
-- **WiFi dongle wedges** (rtl8xxxu + musb under load): the program reboots the board after
-  3 min without reaching the router.
+- **WiFi watchdog** (`/usr/sbin/wifi-watchdog`, started by `S45wifi-watchdog`): router unreachable
+  for 5 min → WiFi restarted (with a dongle reset); 10 min → board rebooted. Reboots that don't help
+  wait longer each time (10/20/40/60 min). Logged to `/var/log/messages` and the Activity list.
 - **Never download big files to `/tmp`** — it's RAM; use the SD card.
 - **Board powered from a USB-serial adapter**: TX/RX only, power it from its own USB supply.
+
+- **Health watchdog** (`/usr/sbin/health-watchdog`, `S46health-watchdog`): memory under 2 MB →
+  caches cleared, 2 min → lights program restarted, 5 min → reboot; CPU load over 3 for 5 min →
+  program restarted, 10 min → reboot; swap over 75% → emptied when RAM can take it. Reboots at
+  most once an hour.
 
 ## Memory notes
 

@@ -92,6 +92,7 @@ func startSleepMode(pool *bulbPool, c Config, minutes int) {
 	} else {
 		activity.logf("Sleep mode: dim warm light until 07:00")
 	}
+	gameBedtime()
 	effects.start(pool, c, "sleep", "Sleep mode", dur, func(ctx context.Context) bool {
 		// dim the bulbs that are on (colour first, then glide the brightness down)
 		on := map[string]bulbState{}
@@ -111,7 +112,14 @@ func startSleepMode(pool *bulbPool, c Config, minutes int) {
 		}
 		wg.Wait()
 		if minutes <= 0 { // until 07:00 (or stopped / replaced by the wake-up light)
+			plugsDone := false
+			started := time.Now()
 			for ctx.Err() == nil {
+				// "off when I sleep" plugs (the record player…) after 45 min: the last record finishes
+				if !plugsDone && time.Since(started) > 45*time.Minute {
+					plugsOff(pool, c, "sleep")
+					plugsDone = true
+				}
 				if h := localNow().Hour(); h == 7 {
 					activity.logf("Sleep mode ended: good morning")
 					setMood("wake", 5*time.Second)
@@ -148,6 +156,7 @@ func startSleepMode(pool *bulbPool, c Config, minutes int) {
 		for _, b := range lit {
 			pool.call(b, "set_device_info", map[string]any{"device_on": false})
 		}
+		plugsOff(pool, c, "sleep") // the record player etc. go off with the lights
 		quietUntil.Lock()
 		quietUntil.t = time.Now().Add(8 * time.Hour)
 		quietUntil.Unlock()

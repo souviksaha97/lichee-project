@@ -1,0 +1,90 @@
+#!/bin/sh
+# Health watchdog: keeps an eye on memory, swap and CPU load (every 30 s) and steps in:
+#   free memory < 2 MB      → drop caches + compact; still low 2 min → restart the lights
+#                             program; still low 5 min → reboot
+#   1-min load > 3 for 5 min → restart the lights program; still for 10 min → reboot
+#   swap > 75% full          → empty it (swapoff/swapon) only if free RAM can take it back
+# Reboots at most once an hour. Logged to /var/log/messages and the web page's Activity.
+# Tunable for testing: CHECK, MEM_MIN_KB, LOAD_MAX, DRY_RUN=1.
+
+CHECK=${CHECK:-30}
+MEM_MIN_KB=${MEM_MIN_KB:-2048}
+LOAD_MAX=${LOAD_MAX:-3}
+STATE=/var/lib/health-watchdog
+ACT=/var/lib/presence-lights/activity.jsonl
+mkdir -p $STATE
+
+log() {
+	logger -t health-watchdog "$1"
+	echo "health-watchdog: $1"
+	now=$(date +%s)
+	[ "$now" -gt 1700000000 ] && [ -d "$(dirname $ACT)" ] && echo "{\"t\":$now,\"msg\":\"$1\"}" >> $ACT
+}
+
+meminfo() { awk -v k="$1:" '$1 == k {print $2}' /proc/meminfo; }
+
+reboot_board() {
+	last=$(cat $STATE/last_reboot 2>/dev/null || echo 0)
+	now=$(date +%s)
+	if [ $((now - last)) -lt 3600 ] && [ "$now" -gt 1700000000 ]; then
+		log "$1, but rebooted less than an hour ago: waiting"
+		return
+	fi
+	echo "$now" > $STATE/last_reboot
+	log "$1: restarting the board"
+	[ -n "$DRY_RUN" ] && { echo "(dry run: would reboot)"; return; }
+	sync; reboot
+}
+
+restart_program() {
+	log "$1: restarting the lights program"
+	[ -n "$DRY_RUN" ] && return
+	/etc/init.d/S60presence-lights restart >/dev/null 2>&1
+}
+
+low_since=""; low_step=0
+busy_since=""; busy_step=0
+while :; do
+	now=$(date +%s)
+	avail=$(meminfo MemAvailable)
+	# --- memory ---
+	if [ "${avail:-99999}" -lt "$MEM_MIN_KB" ]; then
+		[ -z "$low_since" ] && { low_since=$now; low_step=0; }
+		t=$(( (now - low_since) / 60 ))
+		if [ $low_step = 0 ]; then
+			log "Low memory ($((avail / 1024)) MB free): clearing caches"
+			[ -z "$DRY_RUN" ] && { sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory 2>/dev/null; }
+			low_step=1
+		elif [ $low_step = 1 ] && [ $t -ge 2 ]; then
+			restart_program "Memory still low for $t min"; low_step=2
+		elif [ $low_step = 2 ] && [ $t -ge 5 ]; then
+			reboot_board "Memory still low for $t min"; low_step=3
+		fi
+	elif [ -n "$low_since" ]; then
+		log "Memory back to normal ($((avail / 1024)) MB free)"; low_since=""
+	fi
+	# --- CPU load (one core: above 3 means badly overloaded) ---
+	load=$(cut -d' ' -f1 /proc/loadavg)
+	if awk -v l="$load" -v m="$LOAD_MAX" 'BEGIN { exit !(l > m) }'; then
+		[ -z "$busy_since" ] && { busy_since=$now; busy_step=0; }
+		t=$(( (now - busy_since) / 60 ))
+		if [ $busy_step = 0 ] && [ $t -ge 5 ]; then
+			restart_program "CPU overloaded (load $load) for $t min"; busy_step=1
+		elif [ $busy_step = 1 ] && [ $t -ge 10 ]; then
+			reboot_board "CPU still overloaded (load $load) for $t min"; busy_step=2
+		fi
+	elif [ -n "$busy_since" ]; then
+		[ $busy_step -gt 0 ] && log "CPU load back to normal ($load)"
+		busy_since=""
+	fi
+	# --- swap: empty it when it's mostly full and RAM has room to take it back ---
+	stotal=$(meminfo SwapTotal); sfree=$(meminfo SwapFree)
+	if [ "${stotal:-0}" -gt 0 ]; then
+		used=$((stotal - sfree))
+		if [ $((used * 4)) -gt $((stotal * 3)) ] && [ "$avail" -gt $((used + 4096)) ]; then
+			log "Swap $((used / 1024)) MB full: emptying it"
+			[ -z "$DRY_RUN" ] && { swapoff -a && /etc/init.d/S02swap start >/dev/null; }
+		fi
+	fi
+	sleep "$CHECK"
+done

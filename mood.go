@@ -104,6 +104,18 @@ func drawMood(cv *canvas, d dispData) bool {
 	case "coding":
 		drawCoding(cv, t)
 		return true
+	case "vinyl":
+		drawTurntable(cv, t)
+		return true
+	case "forest":
+		forest.Lock()
+		n, rec, best := forest.trees, forest.record, forest.best
+		forest.Unlock()
+		drawForest(cv, n, rec, best, el)
+		return true
+	case "dishes", "laundry", "football", "watering", "pancakes", "skateboard", "painting", "juggling":
+		drawActivity(cv, d.mood, math.Min(el, activityLen))
+		return true
 	case "shiver", "scared", "sweat", "party", "bored", "love":
 		return drawPersona(cv, d.mood, t)
 	case "drank":
@@ -497,4 +509,63 @@ func heart(cv *canvas, x, y int) {
 			}
 		}
 	}
+}
+
+// drawTurntable: a record spinning on the platter (grooves glint as it turns, the label's
+// mark goes round at 33⅓ rpm), the tonearm resting on it and notes drifting up.
+func drawTurntable(cv *canvas, t float64) {
+	cx, cy, r := 46, 32, 28
+	rot := t * 2 * math.Pi * 33.333 / 60
+	cv.fill(cx-r-2, cy-r-2, 2*r+5, 2*r+5, false)
+	for y := -r; y <= r; y++ {
+		for x := -r; x <= r; x++ {
+			d := math.Sqrt(float64(x*x + y*y))
+			if d > float64(r) {
+				continue
+			}
+			a := math.Atan2(float64(y), float64(x)) - rot
+			switch {
+			case d > float64(r)-1.2: // the record's edge
+				cv.set(cx+x, cy+y, true)
+			case d < 2: // spindle
+				cv.set(cx+x, cy+y, false)
+			case d < 9: // the label, with a mark that goes round
+				mark := math.Abs(math.Mod(a+3*math.Pi, 2*math.Pi)-math.Pi) < 0.35 && d > 4
+				cv.set(cx+x, cy+y, !mark)
+			default: // grooves: rings, with a glint sweeping round as it spins
+				groove := int(d)%3 == 0
+				glint := math.Abs(math.Mod(a+3*math.Pi, 2*math.Pi)-math.Pi) < 0.25
+				cv.set(cx+x, cy+y, groove && !glint)
+			}
+		}
+	}
+	// tonearm: pivot top right, arm down to the needle on the outer grooves
+	px, py := 104, 8
+	cv.rrect(px-4, py-4, 9, 9, 4, true)
+	nx, ny := cx+18, cy+12
+	for s := 0; s <= 40; s++ {
+		f := float64(s) / 40
+		x := float64(px) + (float64(nx)-float64(px))*f
+		y := float64(py) + (float64(ny)-float64(py))*f + 6*math.Sin(f*math.Pi) // a slight curve
+		cv.fill(int(x), int(y), 2, 2, true)
+	}
+	cv.rrect(nx-3, ny-1, 7, 5, 1, true) // headshell
+	// notes drifting up on the right
+	for k := 0; k < 2; k++ {
+		p := math.Mod(t/3.5+float64(k)/2, 1)
+		x := 96 + k*14 + int(4*math.Sin(p*6+float64(k)))
+		y := 62 - int(p*44)
+		cv.fill(x+3, y-6, 1, 7, true)
+		cv.fill(x+3, y-6, 3, 2, true)
+		cv.rrect(x, y, 4, 3, 1, true)
+	}
+}
+
+// drawVinylLumi: Lumi listening, eyes half closed, nodding slowly along.
+func drawVinylLumi(cv *canvas, t float64) {
+	nod := 3 * math.Sin(t*math.Pi*1.4) // a relaxed ~84 BPM nod
+	for i, cx := range []float64{44, 84} {
+		eyeShape(cv, cx, 26+nod, 30, 26, i*2-1, "happy")
+	}
+	cv.text(34, 52, "now spinning", 1)
 }

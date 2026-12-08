@@ -21,6 +21,7 @@ type dispPomo struct {
 	round, rounds int
 	endsAt        time.Time
 	total         time.Duration
+	trees         int
 }
 
 type dispData struct {
@@ -42,6 +43,7 @@ type dispData struct {
 	wifi      string // "connecting", "connected" or ""
 	ip        string
 	movie     bool    // screen sync is running: watching something
+	vinyl     bool    // a record is playing
 	persona   string  // the face's personality right now (weather, day, mood)
 	liked     bool    // a liked song is playing
 	disco     bool    // disco mode is dancing
@@ -315,7 +317,7 @@ func displayData(c Config, pool *bulbPool) dispData {
 		d.temp, d.code, d.wxOK = h.Temp, h.Code, true
 	}
 	pomo.mu.Lock()
-	d.pomo = dispPomo{pomo.running, pomo.phase, pomo.round, pomo.rounds, pomo.endsAt, 0}
+	d.pomo = dispPomo{pomo.running, pomo.phase, pomo.round, pomo.rounds, pomo.endsAt, 0, pomo.trees}
 	switch pomo.phase {
 	case "work":
 		d.pomo.total = pomo.work
@@ -328,6 +330,7 @@ func displayData(c Config, pool *bulbPool) dispData {
 	if name, _, _ := effects.active(); name == "screen" {
 		d.movie = true
 	}
+	d.vinyl = vinylOn()
 	album.mu.Lock()
 	if album.active && album.disco && album.feat.danceable() && album.clock.playing {
 		d.disco, d.beats = true, album.clock.now()*normTempo(album.feat.Tempo)/60
@@ -367,6 +370,15 @@ func renderScreen(cv *canvas, s dispScreen, d dispData) {
 		drawMovie(cv, float64(d.now.UnixMilli())/1000)
 	case "love":
 		drawLove(cv, float64(d.now.UnixMilli())/1000)
+	case "activity":
+		minute := d.now.Unix() / 60
+		name := activities[int(hash01(minute*7919)*float64(len(activities)))%len(activities)]
+		el := float64(d.now.Unix()%60-52) + float64(d.now.Nanosecond())/1e9
+		drawActivity(cv, name, math.Min(el, activityLen))
+	case "turntable":
+		drawTurntable(cv, float64(d.now.UnixMilli())/1000)
+	case "vinyl-lumi":
+		drawVinylLumi(cv, float64(d.now.UnixMilli())/1000)
 	case "boot":
 		drawBootLog(cv, d.boot, float64(time.Now().UnixMilli())/1000, time.Since(bootStart).Seconds())
 	case "ready":
@@ -377,6 +389,12 @@ func renderScreen(cv *canvas, s dispScreen, d dispData) {
 		drawWifi(cv, 0, true, d.ip)
 	case "coding":
 		drawCoding(cv, float64(d.now.UnixMilli())/1000)
+	case "tree":
+		frac := 0.0
+		if d.pomo.total > 0 {
+			frac = math.Max(0, math.Min(1, 1-time.Until(d.pomo.endsAt).Seconds()/d.pomo.total.Seconds()))
+		}
+		drawGrowingTree(cv, frac, d.pomo.trees, float64(d.now.UnixMilli())/1000)
 	case "break":
 		drawBreak(cv, float64(d.now.UnixMilli())/1000)
 	}
@@ -401,7 +419,10 @@ func pickScreen(d dispData) dispScreen {
 		// mostly the countdown, with the study (or break) face for 8 s of every 32;
 		// always the countdown in the last minute
 		if time.Until(d.pomo.endsAt) > time.Minute && d.now.Unix()%32 >= 24 {
-			if d.pomo.phase == "work" {
+			if d.pomo.phase == "work" { // the growing tree, and Lumi coding, in turns
+				if (d.now.Unix()/32)%2 == 0 {
+					return "tree"
+				}
 				return "coding"
 			}
 			return "break"
@@ -410,6 +431,12 @@ func pickScreen(d dispData) dispScreen {
 	}
 	if d.movie {
 		return "movie"
+	}
+	if d.vinyl { // the record spinning, with Lumi nodding along now and then
+		if d.now.Unix()%24 < 18 {
+			return "turntable"
+		}
+		return "vinyl-lumi"
 	}
 	if d.disco {
 		return "dance"
@@ -429,8 +456,13 @@ func pickScreen(d dispData) dispScreen {
 		}
 		return "clock"
 	}
+	// mostly the clock (52 s a minute); the last 8 s are Lumi's: an activity one minute,
+	// the eyes (or a personality) the next
 	h := d.now.Hour()
-	if h >= 7 && h < 22 && sec%45 >= 36 {
+	if h >= 7 && h < 22 && sec%60 >= 52 {
+		if (sec/60)%2 == 0 && d.persona == "" {
+			return "activity"
+		}
 		return "eyes"
 	}
 	return "clock"
@@ -495,6 +527,10 @@ func runDisplay(c Config, pool *bulbPool) {
 		case d.asleep:
 			reason = "asleep"
 		}
+		pm, _ := powerMode()
+		if pm == "low" && reason == "" {
+			reason = "low power"
+		}
 		if reason != standbyReason {
 			standbyReason, standbySince = reason, time.Now()
 		}
@@ -504,7 +540,7 @@ func runDisplay(c Config, pool *bulbPool) {
 			limit = 45 * time.Second // sleep mode: a short goodnight, then dark
 		}
 		standby := reason != "" && d.mood == "" && !d.pomo.running &&
-			(reason == "away" || (limit > 0 && time.Since(standbySince) > limit))
+			(reason == "away" || reason == "low power" || (limit > 0 && time.Since(standbySince) > limit))
 		if !s.On {
 			standby, reason = true, "off"
 		}
@@ -527,7 +563,7 @@ func runDisplay(c Config, pool *bulbPool) {
 			o.contrast(0x8F)
 		}
 		next := pickScreen(d)
-		if !s.Face && next == "eyes" {
+		if !s.Face && (next == "eyes" || next == "activity") {
 			next = "clock"
 		}
 		if next != cur {
@@ -573,6 +609,8 @@ func runDisplay(c Config, pool *bulbPool) {
 		wait := 100 * time.Millisecond
 		if cur == "dance" {
 			wait = 60 * time.Millisecond // smoother bops
+		} else if pm == "medium" && cur != "movie" {
+			wait = 200 * time.Millisecond // medium power: 5 frames a second is plenty
 		}
 		if cur == "clock" && since > time.Second && time.Now().After(flashUntil) {
 			wait = 250 * time.Millisecond

@@ -291,6 +291,9 @@ func startWeb(c Config, pool *bulbPool) {
 			"display":     displayInfo(c),
 			"water":       waterInfo(),
 			"habits":      habitsInfo(),
+			"power":       powerInfo(),
+			"vinyl":       vinylInfo(),
+			"game":        gameInfo(),
 			"ntfy": map[string]any{"configured": notif != nil, "server": c.NtfyServer, "topic": c.NtfyTopic,
 				"left_alert": settings.get().LeftAlert},
 			"plug_on_since":   plugOnSince(c),
@@ -438,7 +441,7 @@ func startWeb(c Config, pool *bulbPool) {
 			return
 		}
 		s := settings.update(func(s *Settings) {
-			if req.MaxHours == 0 && req.OffAt == "" {
+			if req.MaxHours == 0 && req.OffAt == "" && !req.LeaveOff && !req.SleepOff {
 				delete(s.PlugRules, req.Host)
 			} else {
 				s.PlugRules[req.Host] = req.PlugRule
@@ -596,6 +599,9 @@ func startWeb(c Config, pool *bulbPool) {
 		for _, b := range c.Bulbs {
 			isBulb[b] = true
 		}
+		if req.All || isBulb[req.Host] {
+			pomoTakenOver(pool) // changing the lights during a Pomodoro: they stay yours
+		}
 		for _, b := range targets {
 			stopFade(b) // a newer command wins over a running fade
 			if onOnly && isBulb[b] && fadeDuration() > 0 {
@@ -716,6 +722,7 @@ func startWeb(c Config, pool *bulbPool) {
 		if name, _, _ := effects.active(); name != "" {
 			effects.stop(pool, false) // a scene had the bulbs: end it, don't restore
 		}
+		pomoTakenOver(pool)
 		bioReset(pool, c)
 		writeJSON(w, map[string]any{"ok": true})
 	}))
@@ -725,6 +732,7 @@ func startWeb(c Config, pool *bulbPool) {
 		var req struct {
 			On           *bool `json:"on"`
 			Face         *bool `json:"face"`
+			PowerModes   *bool `json:"power_modes"`
 			SleepMinutes *int  `json:"sleep_minutes"`
 			WifiMinutes  *int  `json:"wifi_minutes"`
 		}
@@ -738,6 +746,9 @@ func startWeb(c Config, pool *bulbPool) {
 			}
 			if req.Face != nil {
 				s.Display.Face = *req.Face
+			}
+			if req.PowerModes != nil {
+				s.PowerModes = *req.PowerModes
 			}
 			if req.SleepMinutes != nil {
 				s.Display.SleepMinutes = clampInt(*req.SleepMinutes, 0, 240)
@@ -802,6 +813,52 @@ func startWeb(c Config, pool *bulbPool) {
 		writeJSON(w, habitsInfo())
 	}))
 
+	// POST /api/vinyl {"search":"…"} → albums | {"album":{id,name,artist,art}} | {"clear":true} | {"lounge":bool}
+	mux.HandleFunc("/api/vinyl", auth(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Search string        `json:"search"`
+			Album  *platterAlbum `json:"album"`
+			Clear  bool          `json:"clear"`
+			Lounge *bool         `json:"lounge"`
+		}
+		if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&req) != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		player.mu.Lock()
+		sp := player.sp
+		player.mu.Unlock()
+		switch {
+		case req.Search != "":
+			if sp == nil {
+				http.Error(w, "Spotify not set up", http.StatusServiceUnavailable)
+				return
+			}
+			res, err := sp.searchAlbums(req.Search)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadGateway)
+				return
+			}
+			writeJSON(w, res)
+			return
+		case req.Album != nil && sp != nil:
+			if err := setPlatter(sp, req.Album); err != nil {
+				http.Error(w, err.Error(), http.StatusBadGateway)
+				return
+			}
+		case req.Clear:
+			setPlatter(sp, nil)
+		case req.Lounge != nil:
+			settings.update(func(s *Settings) { s.Vinyl.Lounge = *req.Lounge })
+			if !*req.Lounge {
+				if name, _, _ := effects.active(); name == "vinyl" {
+					effects.stop(pool, true)
+				}
+			}
+		}
+		writeJSON(w, vinylInfo())
+	}))
+
 	// POST /api/mood {"mood":"happy|sad|sleep|wake"}: preview an expression on the display
 	mux.HandleFunc("/api/mood", auth(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -814,7 +871,9 @@ func startWeb(c Config, pool *bulbPool) {
 		d := map[string]time.Duration{"happy": 8 * time.Second, "sad": 8 * time.Second, "sleep": 8 * time.Second, "wake": 6 * time.Second,
 			"welcome": 20 * time.Second, "water": 15 * time.Second, "drank": 5 * time.Second,
 			"grumpy": 8 * time.Second, "shiver": 10 * time.Second, "scared": 10 * time.Second, "sweat": 10 * time.Second,
-			"party": 10 * time.Second, "bored": 10 * time.Second, "love": 10 * time.Second, "coding": 22 * time.Second}[req.Mood]
+			"party": 10 * time.Second, "bored": 10 * time.Second, "love": 10 * time.Second, "coding": 22 * time.Second, "vinyl": 12 * time.Second,
+			"dishes": 8 * time.Second, "laundry": 8 * time.Second, "football": 8 * time.Second, "watering": 8 * time.Second,
+			"pancakes": 8 * time.Second, "skateboard": 8 * time.Second, "painting": 8 * time.Second, "juggling": 8 * time.Second, "forest": 8 * time.Second}[req.Mood]
 		if d == 0 {
 			http.Error(w, "unknown mood", http.StatusBadRequest)
 			return
@@ -894,6 +953,8 @@ func effectTitle(name string) string {
 		return "Sleep mode"
 	case "screen":
 		return "Screen sync"
+	case "vinyl":
+		return "Vinyl lounge"
 	case "pomodoro":
 		return "Pomodoro"
 	}

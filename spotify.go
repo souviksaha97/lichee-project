@@ -589,11 +589,16 @@ func runAlbumMode(c Config, pool *bulbPool) {
 	go album.animate(pool)
 
 	lastTrack := ""
+	tick := 0
 	for {
 		time.Sleep(5 * time.Second)
+		tick++
 		album.mu.Lock()
 		enabled, active := album.enabled, album.active
 		album.mu.Unlock()
+		if pm, _ := powerMode(); pm == "medium" && !active && tick%3 != 0 {
+			continue // medium power: check Spotify every 15 s until music plays
+		}
 
 		want := false
 		var np nowPlaying
@@ -606,7 +611,9 @@ func runAlbumMode(c Config, pool *bulbPool) {
 			presence.mu.Lock()
 			home := presence.present
 			presence.mu.Unlock()
-			if home { // Spotify on your phone while you're out must not light up the flat
+			if home && ecoAsleep() {
+				album.setStatus("Paused while you sleep")
+			} else if home { // Spotify on your phone while you're out must not light up the flat
 				var err error
 				np, err = player.get(4 * time.Second)
 				switch {

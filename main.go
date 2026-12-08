@@ -335,6 +335,7 @@ func main() {
 	}
 	notif = newNotifier(c)
 	initHabits("/var/lib/presence-lights/habits.jsonl", pool, c)
+	loadGame()
 	go notif.listen(pool)
 	startWeb(c, pool)
 	go runAlbumMode(c, pool)
@@ -343,6 +344,8 @@ func main() {
 	go runDaylight(c, pool)
 	go runBiorhythm(c, pool)
 	go runWater(c)
+	go runEco(c, pool)
+	go runVinyl(c, pool)
 	activity.logf("Board started")
 	lastSync := time.Now()
 	linkDown := 0
@@ -358,11 +361,8 @@ func main() {
 			setNetUp(false)
 			linkDown++
 			log.Printf("router %s unreachable (%d), skipping check", c.Gateway, linkDown)
-			// rtl8188eu + musb can wedge under load; a reboot is the only reliable recovery.
-			if linkDown*c.CheckSeconds >= 180 {
-				log.Printf("WiFi down for 3 minutes, rebooting")
-				exec.Command("reboot").Run()
-			}
+			// restarting WiFi / the board is the wifi-watchdog script's job (S45wifi-watchdog):
+			// it also works when this program isn't running or WiFi never came up at boot
 			continue
 		}
 		linkDown = 0
@@ -410,7 +410,10 @@ func main() {
 				setAll(c, false)
 			}
 			go notif.leftAlert(pool)
-			go rememberLeftOn(pool, c)
+			go func() {
+				rememberLeftOn(pool, c) // for Lumi's grumble: before the leave-off plugs go off
+				plugsOff(pool, c, "leave")
+			}()
 			go pauseHomeMusic()
 		}
 		presence.set(present, lastSeen)

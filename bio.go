@@ -123,8 +123,13 @@ func bioOnLook(c Config, host string, p map[string]any) {
 }
 
 func runBiorhythm(c Config, pool *bulbPool) {
+	tick := 0
 	for {
 		time.Sleep(20 * time.Second)
+		tick++
+		if pm, _ := powerMode(); pm == "low" && tick%3 != 0 {
+			continue // low power: every 60 s
+		}
 		on := settings.get().Daylight.Biorhythm
 		effectName, _, _ := effects.active()
 		album.mu.Lock()

@@ -50,6 +50,7 @@ func drankWater(source string) {
 	n := water.count
 	water.Unlock()
 	setMood("drank", 5*time.Second)
+	gameWater()
 	habitLog("drank water", source)
 	activity.logf("Drank some water (%s) · %d today", source, n)
 }

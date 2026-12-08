@@ -179,12 +179,69 @@
   #np-note { font-size: 12px; color: #ffcf8a; margin-top: 8px; }
   #np-note:empty { display: none; }
   #err { color: #ff8a80; font-size: 14px; min-height: 20px; }
+
+  /* vinyl */
+  #vinyl-dot.on { background: radial-gradient(circle at 50% 50%, #f5b14c 0 22%, #111 24% 100%); box-shadow: 0 0 10px #f5b14c;
+                  animation: spin 1.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .platter-now, .platter-results button { display: flex; align-items: center; gap: 10px; text-align: left; }
+  .platter-now img, .platter-results img { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: var(--line); }
+  .platter-results { display: grid; gap: 6px; }
+  .platter-results button { width: 100%; padding: 6px 8px; font-size: 14px; }
+  .platter-search input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--bg);
+                          border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; }
+  /* game */
+  .gtop { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+  .gtrees { text-align: right; }
+  .gbig { font-size: 34px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .gbar { display: flex; align-items: center; gap: 10px; margin: 14px 0 10px; font-size: 14px; }
+  .gbar .meter { flex: 1; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .gbar .meter div { height: 100%; width: 0; background: linear-gradient(90deg, #4fc3ff, #8fe3ff); transition: width .6s; }
+  .gstreaks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .gstreaks > div { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 8px; text-align: center; }
+  .gstreaks span { font-size: 18px; } .gstreaks b { display: block; font-size: 22px; }
+  .gstreaks b::after { content: " 🔥"; font-size: 14px; }
+  .gstreaks small { display: block; color: var(--muted); font-size: 12px; }
+  .gstreaks em { display: block; color: var(--muted); font-size: 11px; font-style: normal; }
+  /* tabs */
+  main { padding-bottom: 96px; }
+  .tabbar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: center;
+            background: rgba(20, 22, 26, .94); backdrop-filter: blur(10px); border-top: 1px solid var(--line);
+            padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); z-index: 10; }
+  .tabbar button { flex: 1; max-width: 130px; background: none; border: 0; color: var(--muted); font-size: 12px;
+                   display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; border-radius: 12px; }
+  .tabbar button span { font-size: 20px; line-height: 1; filter: grayscale(1); opacity: .7; transition: all .2s; }
+  .tabbar button.active { color: var(--text); background: rgba(255,255,255,.06); }
+  .tabbar button.active span { filter: none; opacity: 1; transform: translateY(-1px) scale(1.08); }
+  .tabbar .badge { position: absolute; }
+  .pane { animation: fadein .25s ease; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  /* active now */
+  #active-now > .bulb { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(245,177,76,.35), 0 8px 24px rgba(0,0,0,.25); }
+  #active-now h2 { display: flex; align-items: center; gap: 8px; }
+  #active-now h2::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+                           box-shadow: 0 0 8px var(--accent); animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  /* toast */
+  #toast { position: fixed; left: 50%; bottom: 86px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+           background: #2a2e36; color: var(--text); border: 1px solid var(--line); border-radius: 22px; padding: 10px 16px;
+           font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.4); transition: all .25s ease; z-index: 20; max-width: 90vw; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #toast.bad { background: #4a2326; border-color: #7a3a3a; }
+  /* button feedback */
+  button { transition: transform .08s, background .2s, opacity .2s; }
+  button.busy { opacity: .55; pointer-events: none; }
+  /* faces */
+  .faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-bottom: 18px; }
+  .faces button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 6px; font-size: 13px; }
+  .faces button span { font-size: 26px; line-height: 1; }
 </style>
 </head>
 <body>
 <main>
   <header><h1>Lights</h1></header>
   <div id="status">Loading…</div>
+  <div class="pane" data-pane="home">
   <section class="np hidden" id="np">
     <div class="np-bg" id="np-bg"></div>
     <div class="np-main">
@@ -213,23 +270,43 @@
     </div>
     <div id="np-note"></div>
   </section>
+    <div id="active-now" class="hidden"><h2>Active now</h2></div>
   <div class="row">
     <button class="primary" onclick="setAll(true)">All lights on</button>
     <button onclick="setAll(false)">All lights off</button>
   </div>
   <button class="biobtn" id="bio-btn" onclick="bioReset()">Back to biorhythm <span id="bio-btn-v"></span></button>
-  <label class="slider automax">Automations up to <b id="automax-v">30%</b>
-    <input type="range" id="automax" min="5" max="100" step="5" value="30"></label>
-  <div class="chips fade-row" data-group="fade"><span class="lbl">Fade on/off</span><button data-v="0">Off</button><button data-v="1">1 s</button><button data-v="2" class="active">2 s</button><button data-v="5">5 s</button><button data-v="10">10 s</button></div>
   <div id="bulbs"></div>
   <h2 id="plugs-h" class="hidden">Plugs</h2>
   <div id="plugs"></div>
+  <h2>Activity</h2>
+  <section class="bulb" id="activity"><ol id="act-list"></ol><button class="small hidden" id="act-more">Show more</button></section>
+  </div>
+  <div class="pane hidden" data-pane="scenes">
   <h2>Scenes</h2>
   <section class="bulb album hidden" id="album">
     <div class="top">
       <div class="dot" id="album-dot"></div>
       <div class="grow"><div class="name">Album colours</div><div class="sub" id="album-sub"></div></div>
       <label class="switch"><input type="checkbox" id="album-on"><span></span></label>
+    </div>
+  </section>
+  <section class="bulb scene" id="vinyl">
+    <div class="top">
+      <div class="dot" id="vinyl-dot"></div>
+      <div class="grow"><div class="name">Vinyl</div><div class="sub" id="vinyl-sub">…</div></div>
+      <label class="switch" title="Warm glow after dark"><input type="checkbox" id="vinyl-lounge"><span></span></label>
+    </div>
+    <div class="opts">
+      <div class="platter-now hidden" id="platter-now">
+        <img id="platter-art" alt=""><div class="grow"><b id="platter-name"></b><div class="sub" id="platter-artist"></div></div>
+        <button class="small" id="platter-clear">✕</button>
+      </div>
+      <div class="formrow platter-search">
+        <input type="search" id="platter-q" placeholder="What's on the platter? (album or artist)">
+        <button class="small" id="platter-go">Find</button>
+      </div>
+      <div class="platter-results" id="platter-results"></div>
     </div>
   </section>
   <section class="bulb scene" id="fire">
@@ -283,7 +360,7 @@
   <section class="bulb scene" id="pomo">
     <div class="top">
       <div class="dot" id="pomo-dot"></div>
-      <div class="grow"><div class="name">Pomodoro</div><div class="sub" id="pomo-sub">Bright light while you work, green on breaks (after dark) · red flash when time's up</div></div>
+      <div class="grow"><div class="name">Pomodoro</div><div class="sub" id="pomo-sub">Time-of-day white while you work, green on breaks (after dark) · red flash when time's up</div></div>
       <button class="go" id="pomo-go">Start</button>
     </div>
     <div class="pomo-run hidden" id="pomo-run">
@@ -320,6 +397,52 @@
       <span class="chev">›</span>
     </div>
   </a>
+  </div>
+  <div class="pane hidden" data-pane="lumi">
+  <h2>Display</h2>
+  <section class="bulb scene" id="disp">
+    <div class="top">
+      <div class="dot" id="disp-dot"></div>
+      <div class="grow"><div class="name">Lumi · display</div><div class="sub" id="disp-sub"></div></div>
+      <label class="switch"><input type="checkbox" id="disp-on"><span></span></label>
+    </div>
+    <div class="opts">
+      <label class="check"><input type="checkbox" id="disp-face"> Show the face now and then</label>
+      <label class="check"><input type="checkbox" id="power-auto"> Automatic power modes (low when away or asleep, medium at home, high while lights animate)</label>
+      <div class="chips" data-group="disp-sleep"><span class="lbl">Lights off &amp; dark: off after</span><button data-v="1">1 min</button><button data-v="5" class="active">5 min</button><button data-v="15">15 min</button><button data-v="0">Never</button></div>
+      <div class="chips" data-group="disp-wifi"><span class="lbl">No WiFi: off after</span><button data-v="1">1 min</button><button data-v="2" class="active">2 min</button><button data-v="10">10 min</button><button data-v="0">Never</button></div>
+      <div class="credit">Always off while you're away. Wakes up when lights come on, you get home, or a Pomodoro starts.</div>
+    </div>
+  </section>
+  <h2>Lumi's day</h2>
+  <section class="bulb game" id="game">
+    <div class="gtop">
+      <div><div class="gbig" id="g-points">0</div><div class="sub">points · <span id="g-today">+0 today</span></div></div>
+      <div class="gtrees"><div class="gbig" id="g-trees">0</div><div class="sub">🌳 trees · best session <b id="g-best">0</b></div></div>
+    </div>
+    <div class="gbar"><span>💧 Water</span><div class="meter"><div id="g-water"></div></div><b id="g-water-t">0/6</b></div>
+    <div class="gstreaks">
+      <div><span>💧</span><b id="s-water">0</b><small>Hydrated</small><em id="sb-water"></em></div>
+      <div><span>🌳</span><b id="s-focus">0</b><small>Focused</small><em id="sb-focus"></em></div>
+      <div><span>🌙</span><b id="s-bed">0</b><small>Good night</small><em id="sb-bed"></em></div>
+    </div>
+    <div class="credit" id="g-foot"></div>
+  </section>
+  <h2>Show a face</h2>
+  <div class="faces"><button data-mood="happy"><span>😊</span>Happy</button><button data-mood="sad"><span>😢</span>Sad</button><button data-mood="welcome"><span>🏠</span>Welcome</button><button data-mood="sleep"><span>😴</span>Asleep</button><button data-mood="wake"><span>🥱</span>Waking</button><button data-mood="party"><span>🎉</span>Party</button><button data-mood="love"><span>😍</span>Heart eyes</button><button data-mood="coding"><span>💻</span>Coding</button><button data-mood="water"><span>💧</span>Thirsty</button><button data-mood="bored"><span>😑</span>Bored</button><button data-mood="shiver"><span>🥶</span>Shiver</button><button data-mood="scared"><span>😨</span>Scared</button><button data-mood="sweat"><span>😓</span>Sweaty</button><button data-mood="grumpy"><span>😠</span>Grumpy</button><button data-mood="vinyl"><span>💿</span>Vinyl</button><button data-mood="dishes"><span>🍽</span>Dishes</button><button data-mood="laundry"><span>🧺</span>Laundry</button><button data-mood="football"><span>⚽</span>Football</button><button data-mood="watering"><span>🌸</span>Watering</button><button data-mood="pancakes"><span>🥞</span>Pancakes</button><button data-mood="skateboard"><span>🛹</span>Skateboard</button><button data-mood="painting"><span>🎨</span>Painting</button><button data-mood="juggling"><span>🤹</span>Juggling</button><button data-mood="forest"><span>🌳</span>Forest</button></div>
+  <section class="bulb scene" id="habits">
+    <div class="top">
+      <div class="dot" id="habits-dot"></div>
+      <div class="grow"><div class="name">Learning your habits</div><div class="sub" id="habits-sub">…</div></div>
+      <label class="switch"><input type="checkbox" id="habits-on"><span></span></label>
+    </div>
+  </section>
+  </div>
+  <div class="pane hidden" data-pane="settings">
+  <h2>Lights</h2>
+  <label class="slider automax">Automations up to <b id="automax-v">30%</b>
+    <input type="range" id="automax" min="5" max="100" step="5" value="30"></label>
+  <div class="chips fade-row" data-group="fade"><span class="lbl">Fade on/off</span><button data-v="0">Off</button><button data-v="1">1 s</button><button data-v="2" class="active">2 s</button><button data-v="5">5 s</button><button data-v="10">10 s</button></div>
   <h2>Weather &amp; daylight</h2>
   <section class="bulb scene" id="wx">
     <div class="top">
@@ -341,27 +464,6 @@
       <div class="credit">Highlighted hours need light. Light outside is estimated from the sun and the forecast. Forecast by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a></div>
     </div>
   </section>
-  <h2>Display</h2>
-  <section class="bulb scene" id="disp">
-    <div class="top">
-      <div class="dot" id="disp-dot"></div>
-      <div class="grow"><div class="name">Lumi · display</div><div class="sub" id="disp-sub"></div></div>
-      <label class="switch"><input type="checkbox" id="disp-on"><span></span></label>
-    </div>
-    <div class="opts">
-      <label class="check"><input type="checkbox" id="disp-face"> Show the face now and then</label>
-      <div class="chips" data-group="disp-sleep"><span class="lbl">Lights off &amp; dark: off after</span><button data-v="1">1 min</button><button data-v="5" class="active">5 min</button><button data-v="15">15 min</button><button data-v="0">Never</button></div>
-      <div class="chips" data-group="disp-wifi"><span class="lbl">No WiFi: off after</span><button data-v="1">1 min</button><button data-v="2" class="active">2 min</button><button data-v="10">10 min</button><button data-v="0">Never</button></div>
-      <div class="credit">Always off while you're away. Wakes up when lights come on, you get home, or a Pomodoro starts.</div>
-    </div>
-  </section>
-  <section class="bulb scene" id="habits">
-    <div class="top">
-      <div class="dot" id="habits-dot"></div>
-      <div class="grow"><div class="name">Learning your habits</div><div class="sub" id="habits-sub">…</div></div>
-      <label class="switch"><input type="checkbox" id="habits-on"><span></span></label>
-    </div>
-  </section>
   <h2 id="ntfy-h" class="hidden">Phone alerts</h2>
   <section class="bulb scene hidden" id="ntfy">
     <div class="top">
@@ -375,10 +477,16 @@
       <div class="row tight"><button id="ntfy-test">Send test alert</button></div>
     </div>
   </section>
-  <h2>Activity</h2>
-  <section class="bulb" id="activity"><ol id="act-list"></ol><button class="small hidden" id="act-more">Show more</button></section>
+  </div>
   <div id="err"></div>
 </main>
+<nav class="tabbar">
+  <button data-tab="home" class="active"><span>🏠</span>Home</button>
+  <button data-tab="scenes"><span>✨</span>Scenes</button>
+  <button data-tab="lumi"><span>👀</span>Lumi</button>
+  <button data-tab="settings"><span>⚙️</span>Settings</button>
+</nav>
+<div id="toast"></div>
 
 <template id="bulb-tpl">
   <section class="bulb">
@@ -407,6 +515,8 @@
         <select class="maxh"><option value="0">never</option><option value="0.5">30 min</option><option value="1">1 h</option><option value="2">2 h</option><option value="3">3 h</option><option value="4">4 h</option><option value="6">6 h</option><option value="8">8 h</option></select>
       </label>
       <label>Daily off at <input type="time" class="offat"></label>
+      <label class="check"><input type="checkbox" class="leaveoff"> Off when I leave</label>
+      <label class="check"><input type="checkbox" class="sleepoff"> Off when I sleep</label>
     </div>
   </section>
 </template>
@@ -475,13 +585,14 @@ function build(b) {
     sw.appendChild(btn);
   }
   if (b.kind === "plug") {
-    e.maxh = q(".maxh"); e.offat = q(".offat");
+    e.maxh = q(".maxh"); e.offat = q(".offat"); e.leaveoff = q(".leaveoff"); e.sleepoff = q(".sleepoff");
     const saveRule = async () => {
       e.ruleEditing = Date.now() + 4000;
-      try { await api("/api/plugrule", { host: b.host, max_hours: +e.maxh.value, off_at: e.offat.value || "" }); }
+      try { await api("/api/plugrule", { host: b.host, max_hours: +e.maxh.value, off_at: e.offat.value || "",
+                                         leave_off: e.leaveoff.checked, sleep_off: e.sleepoff.checked }); }
       catch (err) { document.getElementById("err").textContent = "Error: " + err.message; }
     };
-    e.maxh.onchange = saveRule; e.offat.onchange = saveRule;
+    e.maxh.onchange = saveRule; e.offat.onchange = saveRule; e.leaveoff.onchange = saveRule; e.sleepoff.onchange = saveRule;
     document.getElementById("plugs-h").classList.remove("hidden");
   }
   document.getElementById(b.kind === "plug" ? "plugs" : "bulbs").appendChild(node);
@@ -518,10 +629,15 @@ async function refresh(force) {
   const ago = s.last_seen ? Math.round((Date.now() / 1000 - s.last_seen) / 60) : null;
   document.getElementById("status").textContent =
     `${s.home ? "You're home" : "Away"}${!s.home && ago != null ? ` (last seen ${ago} min ago)` : ""} · ` +
-    `${s.dark ? `dark outside (${s.dark_reason || "sun is down"})` : "daylight"} · sun ${s.sun}°`;
+    `${s.dark ? `dark outside (${s.dark_reason || "sun is down"})` : "daylight"} · sun ${s.sun}°` +
+    (s.power ? ` · power: ${s.power.mode} (${s.power.why})` : "");
   if (s.weather) paintWeather(s.weather, s.dark);
   if (s.pomodoro) paintPomo(s.pomodoro);
+  if (s.vinyl) paintVinyl(s.vinyl);
+  if (s.game) paintGame(s.game);
+  placeActive(s);
   if (s.display) paintDisplay(s.display);
+  if (s.power && !(Date.now() < dispEditing)) document.getElementById("power-auto").checked = s.power.auto;
   if (s.water) paintWater(s.water);
   if (s.habits) {
     const h = s.habits, days = h.since ? Math.max(1, Math.round((Date.now() / 1000 - h.since) / 86400)) : 0;
@@ -552,8 +668,11 @@ async function refresh(force) {
     e.power.checked = b.on;
     e.node.classList.toggle("on", b.on);
     if (b.kind === "plug") {
-      const r = (s.plug_rules || {})[b.host] || { max_hours: 0, off_at: "" };
-      if (!(Date.now() < e.ruleEditing)) { e.maxh.value = String(r.max_hours); e.offat.value = r.off_at || ""; }
+      const r = (s.plug_rules || {})[b.host] || { max_hours: 0, off_at: "", leave_off: false, sleep_off: false };
+      if (!(Date.now() < e.ruleEditing)) {
+        e.maxh.value = String(r.max_hours); e.offat.value = r.off_at || "";
+        e.leaveoff.checked = !!r.leave_off; e.sleepoff.checked = !!r.sleep_off;
+      }
       const since = (s.plug_on_since || {})[b.host];
       const times = [];
       if (since && r.max_hours) times.push(since + r.max_hours * 3600);
@@ -893,6 +1012,69 @@ autoMax.onchange = () => { autoMaxEditing = Date.now() + 4000; api("/api/automax
 
 document.getElementById("habits-on").onchange = ev => api("/api/habits", { on: ev.target.checked }).then(() => refresh(true));
 
+// ---------- Lumi's game ----------
+function paintGame(g) {
+  document.getElementById("g-points").textContent = g.points;
+  document.getElementById("g-today").textContent = `+${g.today_points} today` + (g.best_day_points ? ` · best day ${g.best_day_points}` : "");
+  document.getElementById("g-trees").textContent = g.total_trees;
+  document.getElementById("g-best").textContent = g.best_session;
+  document.getElementById("g-water").style.width = Math.min(100, 100 * g.glasses / g.water_goal) + "%";
+  document.getElementById("g-water-t").textContent = `${g.glasses}/${g.water_goal}`;
+  for (const k of ["water", "focus", "bed"]) {
+    document.getElementById("s-" + k).textContent = g.streaks[k] || 0;
+    const best = (g.best_streaks || {})[k] || 0;
+    document.getElementById("sb-" + k).textContent = best ? `record ${best}` : "";
+  }
+  document.getElementById("g-foot").textContent =
+    `Today: ${g.trees_today} tree${g.trees_today === 1 ? "" : "s"}` + (g.last_night ? ` · last night's bedtime ${g.last_night}` : "") +
+    " · +5 per glass, +10 water goal, +10 per tree, +10 for sleep mode 21:00–00:30";
+}
+
+// ---------- vinyl ----------
+let vinylEditing = 0;
+const esc = t => String(t || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function paintVinyl(v) {
+  document.getElementById("vinyl-dot").classList.toggle("on", v.active);
+  const a = v.album;
+  document.getElementById("vinyl-sub").textContent = v.active
+    ? `A record is playing${a ? " · " + a.name : ""} · ${v.settings.lounge ? "warm glow after dark" : "glow off"}`
+    : "Starts when the Music plug is on and Spotify isn't playing";
+  document.getElementById("platter-now").classList.toggle("hidden", !a);
+  if (a) {
+    document.getElementById("platter-art").src = a.art || "";
+    document.getElementById("platter-name").textContent = a.name;
+    document.getElementById("platter-artist").textContent = a.artist + " · its colours light the room";
+  }
+  if (!(Date.now() < vinylEditing)) document.getElementById("vinyl-lounge").checked = v.settings.lounge;
+}
+document.getElementById("vinyl-lounge").onchange = ev => {
+  vinylEditing = Date.now() + 4000;
+  api("/api/vinyl", { lounge: ev.target.checked }).then(paintVinyl).catch(() => {});
+};
+async function platterSearch() {
+  const q = document.getElementById("platter-q").value.trim();
+  if (!q) return;
+  const box = document.getElementById("platter-results");
+  box.innerHTML = '<div class="sub">Searching…</div>';
+  try {
+    const res = await api("/api/vinyl", { search: q });
+    box.innerHTML = res.length ? "" : '<div class="sub">Nothing found</div>';
+    res.forEach(a => {
+      const b = document.createElement("button");
+      b.innerHTML = `<img src="${esc(a.art)}" alt=""><span class="grow"><b>${esc(a.name)}</b><br><span class="sub">${esc(a.artist)}</span></span>`;
+      b.onclick = async () => {
+        box.innerHTML = "";
+        document.getElementById("platter-q").value = "";
+        try { paintVinyl(await api("/api/vinyl", { album: a })); toast("💿 On the platter: " + a.name); } catch (e) {}
+      };
+      box.appendChild(b);
+    });
+  } catch (e) { box.innerHTML = ""; }
+}
+document.getElementById("platter-go").onclick = platterSearch;
+document.getElementById("platter-q").addEventListener("keydown", ev => { if (ev.key === "Enter") platterSearch(); });
+document.getElementById("platter-clear").onclick = () => api("/api/vinyl", { clear: true }).then(paintVinyl).catch(() => {});
+
 // ---------- water ----------
 let waterEditing = 0;
 function paintWater(w) {
@@ -923,7 +1105,7 @@ document.querySelector('.chips[data-group="water-every"]').addEventListener("cli
 // ---------- display ----------
 let dispEditing = 0;
 function paintDisplay(d) {
-  const why = { away: "standby · you're away", asleep: "standby · lights off, it's dark", wifi: "standby · no WiFi", off: "switched off" };
+  const why = { "low power": "standby · low power", away: "standby · you're away", asleep: "standby · lights off, it's dark", wifi: "standby · no WiFi", off: "switched off" };
   document.getElementById("disp-dot").classList.toggle("on", d.on);
   document.getElementById("disp-sub").textContent = d.on ? "On" : (why[d.reason] || "standby");
   if (Date.now() < dispEditing) return;
@@ -939,6 +1121,7 @@ async function saveDisplay(body) {
 }
 document.getElementById("disp-on").onchange = ev => saveDisplay({ on: ev.target.checked });
 document.getElementById("disp-face").onchange = ev => saveDisplay({ face: ev.target.checked });
+document.getElementById("power-auto").onchange = ev => saveDisplay({ power_modes: ev.target.checked });
 for (const [g, key] of [["disp-sleep", "sleep_minutes"], ["disp-wifi", "wifi_minutes"]])
   document.querySelector(`.chips[data-group="${g}"]`).addEventListener("click", ev => {
     if (ev.target.dataset.v) setTimeout(() => saveDisplay({ [key]: +chip(g) }), 0);
@@ -957,8 +1140,8 @@ function paintPomo(p) {
   document.getElementById("pomo-opts").classList.toggle("hidden", on);
   document.getElementById("pomo-run").classList.toggle("hidden", !on);
   document.getElementById("pomo-sub").textContent = on
-    ? `${{ work: "Working", break: "Break", "long break": "Long break" }[p.phase] || ""} · round ${p.round}${p.rounds ? " of " + p.rounds : ""}${p.lights ? "" : " · lights unchanged (daylight)"}`
-    : "Bright light while you work, green on breaks (after dark) · red flash when time's up";
+    ? `${{ work: "Working", break: "Break", "long break": "Long break" }[p.phase] || ""} · round ${p.round}${p.rounds ? " of " + p.rounds : ""} · 🌳 ${p.trees}${p.best ? " (best " + p.best + ")" : ""}${p.yours ? " · lights left to you" : p.lights ? "" : " · lights unchanged (daylight)"}`
+    : "Time-of-day white while you work, green on breaks (after dark) · red flash when time's up";
   if (!on) document.getElementById("pomo-notify").checked = p.notify;
   tickPomo();
 }
@@ -994,6 +1177,87 @@ setInterval(() => {
   refresh(false);
 }, 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(true); });
+
+// ---------- tabs ----------
+function showTab(name) {
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("hidden", p.dataset.pane !== name));
+  document.querySelectorAll(".tabbar button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  try { localStorage.setItem("tab", name); } catch (e) {}
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+document.querySelectorAll(".tabbar button").forEach(b => b.onclick = () => { buzz(); showTab(b.dataset.tab); });
+{ // a link like …/#scenes opens that tab; otherwise the last one used
+  let t = location.hash.slice(1);
+  try { if (!t) t = localStorage.getItem("tab"); } catch (e) {}
+  if (t && document.querySelector(`.pane[data-pane="${t}"]`)) showTab(t);
+}
+
+// ---------- feedback: toast, buzz, busy buttons ----------
+let toastTimer;
+function toast(msg, bad) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.toggle("bad", !!bad); t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), bad ? 4000 : 2200);
+}
+function buzz() { try { navigator.vibrate && navigator.vibrate(12); } catch (e) {} }
+function describe(path, b) {
+  b = b || {};
+  switch (path) {
+    case "/api/fireplace": return b.action === "stop" ? "Fireplace off" : "🔥 Fireplace on";
+    case "/api/sleep": return b.action === "cancel" ? "☀️ Sleep mode off" : "🌙 Sleep mode on";
+    case "/api/pomodoro": return { start: "🍅 Pomodoro started", stop: "Pomodoro stopped", skip: "⏭ Next phase" }[b.action];
+    case "/api/wakeup": return "🌅 Wake-up light";
+    case "/api/album": return b.disco !== undefined ? (b.disco ? "🪩 Disco on" : "Disco off") : (b.enabled ? "🎨 Album colours on" : "Album colours off");
+    case "/api/set": return b.on === true ? (b.all ? "💡 All lights on" : "💡 On") : b.on === false ? (b.all ? "All lights off" : "Off") : null;
+    case "/api/biorhythm": return "🌤 Back to biorhythm";
+    case "/api/mood": return "👀 Lumi: " + b.mood;
+    case "/api/water": return b.action === "drank" ? "💧 Nice, one more glass" : b.action === "test" ? "💧 Reminder sent" : "Saved";
+    case "/api/screen": return null;
+    case "/api/vinyl": return b.lounge !== undefined ? (b.lounge ? "🎚 Vinyl glow on" : "Vinyl glow off") : b.clear ? "Platter cleared" : null;
+    case "/api/player": return null;
+    default: return "Saved";
+  }
+}
+const apiRaw = api;
+api = async function (path, body) {
+  if (body) buzz();
+  try {
+    const r = await apiRaw(path, body);
+    if (body) { const m = describe(path, body); if (m) toast(m); }
+    return r;
+  } catch (e) { toast("⚠️ " + e.message, true); throw e; }
+};
+document.addEventListener("click", ev => {
+  const b = ev.target.closest("button");
+  if (!b || b.closest(".tabbar") || b.closest(".chips")) return;
+  b.classList.add("busy"); setTimeout(() => b.classList.remove("busy"), 700);
+});
+
+// ---------- Lumi faces ----------
+document.querySelectorAll(".faces button").forEach(b => b.onclick = () => api("/api/mood", { mood: b.dataset.mood }).catch(() => {}));
+
+// ---------- active now: running things move to the top of Home ----------
+const homeOf = {};
+function placeActive(s) {
+  const running = new Set();
+  const eff = s.effect && s.effect.name;
+  if (eff === "fireplace") running.add("fire");
+  if (eff === "sleep") running.add("sleep");
+  if (eff === "wakeup") running.add("wake");
+  if (eff === "screen") running.add("screen-link");
+  if (s.pomodoro && s.pomodoro.running) running.add("pomo");
+  if (s.album && s.album.active && !npShown) running.add("album");
+  if (s.vinyl && s.vinyl.active) running.add("vinyl");
+  const box = document.getElementById("active-now");
+  for (const id of ["vinyl", "fire", "sleep", "wake", "screen-link", "pomo", "album"]) {
+    const card = document.getElementById(id);
+    if (!card) continue;
+    if (!homeOf[id]) { homeOf[id] = document.createComment(id); card.before(homeOf[id]); }
+    if (running.has(id) && card.parentElement !== box) box.appendChild(card);
+    if (!running.has(id) && card.parentElement === box) homeOf[id].after(card);
+  }
+  box.classList.toggle("hidden", running.size === 0);
+}
 </script>
 </body>
 </html>
