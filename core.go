@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"sync"
 	"time"
 	_ "time/tzdata" // the board has no zoneinfo files
@@ -116,6 +117,19 @@ func (st *settingsStore) load(path string) {
 	}
 }
 
+// settingsPeek reads one value without copying the whole settings (for hot paths).
+func settingsPeek[T any](f func(*Settings) T) T {
+	settings.mu.Lock()
+	defer settings.mu.Unlock()
+	return f(&settings.s)
+}
+
+func isHome() bool {
+	presence.mu.Lock()
+	defer presence.mu.Unlock()
+	return presence.present
+}
+
 func (st *settingsStore) get() Settings {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -181,6 +195,35 @@ func (a *activityLog) load(path string) {
 }
 
 // logf records a user-visible event (also written to the normal log).
+// addAt adds an entry with its own time (notes from the watchdog scripts).
+func (a *activityLog) addAt(t int64, msg string) {
+	a.mu.Lock()
+	a.entries = append(a.entries, activityEntry{T: t, Msg: msg})
+	a.mu.Unlock()
+	if a.path != "" {
+		if f, err := os.OpenFile(a.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644); err == nil {
+			b, _ := json.Marshal(activityEntry{T: t, Msg: msg})
+			f.Write(append(b, '\n'))
+			f.Close()
+		}
+	}
+}
+
+// importPendingNotes: notes the watchdogs wrote while this program wasn't running.
+func importPendingNotes(path string) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	os.Remove(path)
+	for _, l := range strings.Split(string(b), "\n") {
+		var e activityEntry
+		if json.Unmarshal([]byte(l), &e) == nil && e.Msg != "" {
+			activity.addAt(e.T, e.Msg)
+		}
+	}
+}
+
 func (a *activityLog) logf(format string, args ...any) {
 	log.Printf(format, args...)
 	e := activityEntry{T: time.Now().Unix(), Msg: fmt.Sprintf(format, args...)}

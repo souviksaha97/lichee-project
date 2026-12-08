@@ -334,6 +334,7 @@ func main() {
 		activity.load(c.ActivityFile)
 	}
 	notif = newNotifier(c)
+	importPendingNotes("/var/lib/presence-lights/notes.pending")
 	initHabits("/var/lib/presence-lights/habits.jsonl", pool, c)
 	loadGame()
 	go notif.listen(pool)

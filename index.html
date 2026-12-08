@@ -526,11 +526,17 @@ const SWATCHES = [[20, 90], [35, 100], [0, 100], [120, 100], [200, 100], [270, 9
 const els = {};          // host -> element refs
 let busyUntil = 0;       // skip polling right after user input so sliders don't jump
 
+// api: GET (no body) or POST. Actions buzz, show a short message, and errors show as a toast.
 async function api(path, body) {
+  if (body) buzz();
   const opts = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
-  const r = await fetch(path, opts);
-  if (!r.ok) throw new Error(await r.text());
-  return r.json();
+  try {
+    const r = await fetch(path, opts);
+    if (!r.ok) throw new Error(await r.text());
+    const j = await r.json();
+    if (body) { const m = describe(path, body); if (m) toast(m); }
+    return j;
+  } catch (e) { if (body) toast("⚠️ " + e.message, true); throw e; }
 }
 
 function hsl(h, s, b) { return `hsl(${h} ${s}% ${35 + b * 0.25}%)`; }
@@ -766,7 +772,8 @@ function paintSleep(e) {
   document.getElementById("sleep-opts").classList.toggle("hidden", on);
   document.getElementById("sleep-sub").textContent = on
     ? (e.ends_at ? `Dim warm light · off at ${hhmm(e.ends_at)}` : "Dim warm light · until 07:00 or you stop it")
-    : (e.name ? `Off · ${e.label} is running` : "Off · very low warm light, then off (or until you stop it)");
+    : (e.name === "fireplace" ? "Off · start it now to fall asleep by the fire: embers, then lights off"
+      : e.name ? `Off · ${e.label} is running` : "Off · very low warm light, then off (or until you stop it)");
 }
 document.getElementById("sleep-go").onclick = async () => {
   busyUntil = Date.now() + 3000;
@@ -1218,15 +1225,6 @@ function describe(path, b) {
     default: return "Saved";
   }
 }
-const apiRaw = api;
-api = async function (path, body) {
-  if (body) buzz();
-  try {
-    const r = await apiRaw(path, body);
-    if (body) { const m = describe(path, body); if (m) toast(m); }
-    return r;
-  } catch (e) { toast("⚠️ " + e.message, true); throw e; }
-};
 document.addEventListener("click", ev => {
   const b = ev.target.closest("button");
   if (!b || b.closest(".tabbar") || b.closest(".chips")) return;

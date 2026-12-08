@@ -23,7 +23,7 @@ func TestDisplayPreview(t *testing.T) {
 	dr.code, dr.day = 63, true
 	shots["clock-rain"] = func(cv *canvas) { drawClock(cv, dr) }
 	dp := d
-	dp.pomo = dispPomo{true, "work", 2, 4, time.Now().Add(14*time.Minute + 32*time.Second), 25 * time.Minute, 1}
+	dp.pomo = dispPomo{running: true, phase: "work", round: 2, rounds: 4, endsAt: time.Now().Add(14*time.Minute + 32*time.Second), total: 25 * time.Minute, trees: 1}
 	shots["pomo"] = func(cv *canvas) { drawPomo(cv, dp) }
 	db := dp
 	db.pomo.phase, db.pomo.endsAt, db.pomo.total = "break", time.Now().Add(3*time.Minute+5*time.Second), 5*time.Minute
@@ -143,6 +143,6 @@ func TestAnimations32bit(t *testing.T) {
 	drawBreak(&cv, tt)
 	drawCoding(&cv, tt)
 	drawDisco(&cv, tt)
-	drawPomo(&cv, dispData{now: now, pomo: dispPomo{true, "work", 1, 4, now.Add(time.Minute), 25 * time.Minute, 0}})
+	drawPomo(&cv, dispData{now: now, pomo: dispPomo{running: true, phase: "work", round: 1, rounds: 4, endsAt: now.Add(time.Minute), total: 25 * time.Minute}})
 	drawClock(&cv, dispData{now: now, wxOK: true, code: 63, day: true})
 }

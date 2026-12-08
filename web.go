@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"log"
 	"math"
+	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -841,7 +843,15 @@ func startWeb(c Config, pool *bulbPool) {
 			}
 			writeJSON(w, res)
 			return
-		case req.Album != nil && sp != nil:
+		case req.Album != nil:
+			if sp == nil {
+				http.Error(w, "Spotify not set up", http.StatusServiceUnavailable)
+				return
+			}
+			if !strings.HasPrefix(req.Album.Art, "https://i.scdn.co/") {
+				http.Error(w, "cover must come from Spotify", http.StatusBadRequest)
+				return
+			}
 			if err := setPlatter(sp, req.Album); err != nil {
 				http.Error(w, err.Error(), http.StatusBadGateway)
 				return
@@ -859,6 +869,21 @@ func startWeb(c Config, pool *bulbPool) {
 		writeJSON(w, vinylInfo())
 	}))
 
+	// POST /api/note {"msg":"…"}: from the watchdog scripts on the board itself (loopback only)
+	mux.HandleFunc("/api/note", func(w http.ResponseWriter, r *http.Request) {
+		host, _, _ := net.SplitHostPort(r.RemoteAddr)
+		var req struct {
+			Msg string `json:"msg"`
+		}
+		if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() || r.Method != http.MethodPost ||
+			json.NewDecoder(http.MaxBytesReader(w, r.Body, 512)).Decode(&req) != nil || req.Msg == "" {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		activity.logf("%s", req.Msg)
+		writeJSON(w, map[string]any{"ok": true})
+	})
+
 	// POST /api/mood {"mood":"happy|sad|sleep|wake"}: preview an expression on the display
 	mux.HandleFunc("/api/mood", auth(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -871,9 +896,10 @@ func startWeb(c Config, pool *bulbPool) {
 		d := map[string]time.Duration{"happy": 8 * time.Second, "sad": 8 * time.Second, "sleep": 8 * time.Second, "wake": 6 * time.Second,
 			"welcome": 20 * time.Second, "water": 15 * time.Second, "drank": 5 * time.Second,
 			"grumpy": 8 * time.Second, "shiver": 10 * time.Second, "scared": 10 * time.Second, "sweat": 10 * time.Second,
-			"party": 10 * time.Second, "bored": 10 * time.Second, "love": 10 * time.Second, "coding": 22 * time.Second, "vinyl": 12 * time.Second,
-			"dishes": 8 * time.Second, "laundry": 8 * time.Second, "football": 8 * time.Second, "watering": 8 * time.Second,
-			"pancakes": 8 * time.Second, "skateboard": 8 * time.Second, "painting": 8 * time.Second, "juggling": 8 * time.Second, "forest": 8 * time.Second}[req.Mood]
+			"party": 10 * time.Second, "bored": 10 * time.Second, "love": 10 * time.Second, "coding": 22 * time.Second, "vinyl": 12 * time.Second, "forest": 8 * time.Second}[req.Mood]
+		if slices.Contains(activities, req.Mood) {
+			d = 8 * time.Second
+		}
 		if d == 0 {
 			http.Error(w, "unknown mood", http.StatusBadRequest)
 			return
@@ -943,20 +969,23 @@ func stopEffect(pool *bulbPool, name string) {
 	}
 }
 
+// effectKinds describes each scene once: its name for the user, and whether it animates
+// the lights quickly (that's what needs the "high" power mode).
+var effectKinds = map[string]struct {
+	title string
+	fast  bool
+}{
+	"fireplace": {"Fireplace", true},
+	"wakeup":    {"Wake-up light", true},
+	"screen":    {"Screen sync", true},
+	"sleep":     {"Sleep mode", false},
+	"vinyl":     {"Vinyl lounge", false},
+	"pomodoro":  {"Pomodoro", false},
+}
+
 func effectTitle(name string) string {
-	switch name {
-	case "fireplace":
-		return "Fireplace"
-	case "wakeup":
-		return "Wake-up light"
-	case "sleep":
-		return "Sleep mode"
-	case "screen":
-		return "Screen sync"
-	case "vinyl":
-		return "Vinyl lounge"
-	case "pomodoro":
-		return "Pomodoro"
+	if k, ok := effectKinds[name]; ok {
+		return k.title
 	}
 	return name
 }

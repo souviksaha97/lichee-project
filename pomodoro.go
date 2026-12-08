@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sync"
 	"time"
 )
@@ -31,7 +32,6 @@ type pomoState struct {
 	lightsOn bool // the bulbs currently show the phase look
 	yours    bool // you changed the lights during the session: only the phase-change flash from now on
 	trees    int  // trees grown this session (finished work phases)
-	skipped  bool // the last phase was skipped (a skipped work phase grows no tree)
 }
 
 var pomo = &pomoState{}
@@ -112,11 +112,12 @@ func (p *pomoState) run(ctx context.Context, pool *bulbPool, c Config) {
 		p.mu.Lock()
 		rounds, work, brk, skip := p.rounds, p.work, p.brk, p.skip
 		p.mu.Unlock()
-		if !p.phaseRun(ctx, pool, c, "work", round, work, skip, round > 1) {
+		ok, skipped := p.phaseRun(ctx, pool, c, "work", round, work, skip, round > 1)
+		if !ok {
 			return
 		}
 		p.mu.Lock()
-		grown := !p.skipped
+		grown := !skipped
 		if grown {
 			p.trees++
 		}
@@ -136,7 +137,7 @@ func (p *pomoState) run(ctx context.Context, pool *bulbPool, c Config) {
 		if round%4 == 0 {
 			name, d = "long break", max(brk*3, 15*time.Minute)
 		}
-		if !p.phaseRun(ctx, pool, c, name, round, d, skip, true) {
+		if ok, _ := p.phaseRun(ctx, pool, c, name, round, d, skip, true); !ok {
 			return
 		}
 	}
@@ -153,10 +154,14 @@ func (p *pomoState) run(ctx context.Context, pool *bulbPool, c Config) {
 	pomoFlash(pool, c, nil)
 }
 
-// phaseRun shows one phase and waits for it to end. false = stopped.
-func (p *pomoState) phaseRun(ctx context.Context, pool *bulbPool, c Config, phase string, round int, d time.Duration, skip chan struct{}, flash bool) bool {
+// phaseRun shows one phase and waits for it to end. ok false = stopped; skipped = cut short.
+func (p *pomoState) phaseRun(ctx context.Context, pool *bulbPool, c Config, phase string, round int, d time.Duration, skip chan struct{}, flash bool) (ok, skipped bool) {
+	select { // a skip tapped as the previous phase ended is not for this one
+	case <-skip:
+	default:
+	}
 	p.mu.Lock()
-	p.phase, p.round, p.endsAt, p.skipped = phase, round, time.Now().Add(d), false
+	p.phase, p.round, p.endsAt = phase, round, time.Now().Add(d)
 	notify := p.notify
 	p.mu.Unlock()
 	if flash {
@@ -172,16 +177,13 @@ func (p *pomoState) phaseRun(ctx context.Context, pool *bulbPool, c Config, phas
 	for {
 		select {
 		case <-ctx.Done():
-			return false
+			return false, false
 		case <-skip:
-			p.mu.Lock()
-			p.skipped = true
-			p.mu.Unlock()
-			return true
+			return true, true
 		case <-tick.C:
 			p.applyLights(pool, c, false) // it may have got dark (or light) meanwhile
 		case <-time.After(time.Until(end)):
-			return true
+			return true, false
 		}
 	}
 }
@@ -202,10 +204,7 @@ func (p *pomoState) applyLights(pool *bulbPool, c Config, flash bool) {
 	// work: the time-of-day white (biorhythm), so it fits the evening; breaks: soft green
 	look := map[string]any{"color_temp": bioCT(time.Now(), c.Lat, c.Lon), "brightness": bioBri(time.Now(), c.Lat, c.Lon)}
 	if phase != "work" {
-		look = map[string]any{}
-		for k, v := range pomoBreak {
-			look[k] = v
-		}
+		look = maps.Clone(pomoBreak)
 		look["brightness"] = scaleBri(pomoBreak["brightness"].(int))
 	}
 	label := map[string]string{"work": "Pomodoro · work", "break": "Pomodoro · break", "long break": "Pomodoro · long break"}[phase]
@@ -291,8 +290,10 @@ func pomoTakenOver(pool *bulbPool) {
 	if !running || already {
 		return
 	}
-	if name, _, _ := effects.active(); name == "pomodoro" {
-		effects.stop(pool, false) // keep the lights as you set them
+	// the phase look lets go (lights stay as you set them); a red flash finishes and
+	// restores by itself
+	if name, label, _ := effects.active(); name == "pomodoro" && label != "Pomodoro" {
+		effects.stop(pool, false)
 	}
 	activity.logf("Pomodoro: lights left to you for this session")
 }

@@ -37,6 +37,7 @@ var vinyl = struct {
 	active      bool
 	since       time.Time
 	spotifySeen time.Time // Spotify last playing or paused on any device
+	loungeDone  bool      // the glow already started this session (stopping it sticks)
 	album       *platterAlbum
 }{}
 
@@ -76,9 +77,7 @@ func runVinyl(c Config, pool *bulbPool) {
 		}
 		spotify := time.Since(vinyl.spotifySeen) < 10*time.Minute
 		vinyl.Unlock()
-		presence.mu.Lock()
-		home := presence.present
-		presence.mu.Unlock()
+		home := isHome()
 		vinyl.Lock()
 		want := plugOn && !spotify && home
 		was := vinyl.active
@@ -86,7 +85,7 @@ func runVinyl(c Config, pool *bulbPool) {
 			vinyl.active, vinyl.since = true, time.Now()
 		}
 		if !want && was {
-			vinyl.active = false
+			vinyl.active, vinyl.loungeDone = false, false
 		}
 		vinyl.Unlock()
 		switch {
@@ -101,12 +100,19 @@ func runVinyl(c Config, pool *bulbPool) {
 			habitLog("vinyl stop", "")
 		}
 		// the lounge light: after dark, if nothing else has the lights
-		if want && settings.get().Vinyl.Lounge {
-			dark, _ := darkNow(c)
-			name, _, _ := effects.active()
-			if dark && !isQuiet() && name == "" {
-				startVinylLounge(pool, c)
-			}
+		dark, _ := darkNow(c)
+		name, _, _ := effects.active()
+		if name == "vinyl" && (!dark || isQuiet()) { // morning came, or the night is over
+			effects.stop(pool, true)
+		}
+		vinyl.Lock()
+		done := vinyl.loungeDone
+		vinyl.Unlock()
+		if want && !done && settingsPeek(func(s *Settings) bool { return s.Vinyl.Lounge }) && dark && !isQuiet() && name == "" {
+			vinyl.Lock()
+			vinyl.loungeDone = true
+			vinyl.Unlock()
+			startVinylLounge(pool, c)
 		}
 	}
 }
@@ -202,7 +208,7 @@ func (s *spotifyClient) searchAlbums(q string) ([]platterAlbum, error) {
 		}
 		best := -1
 		for i, im := range it.Images { // ~300 px for the page
-			if best < 0 || math.Abs(float64(im.Width-300)) < math.Abs(float64(it.Images[best].Width-300)) {
+			if best < 0 || abs(im.Width-300) < abs(it.Images[best].Width-300) {
 				best = i
 			}
 		}

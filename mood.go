@@ -5,6 +5,7 @@ package main
 
 import (
 	"math"
+	"slices"
 	"sync"
 	"time"
 )
@@ -59,6 +60,10 @@ func eyeShape(cv *canvas, cx, cy, w, h float64, side int, expr string) {
 func drawMood(cv *canvas, d dispData) bool {
 	t := float64(d.now.UnixMilli()) / 1000
 	el := d.now.Sub(d.moodStart).Seconds()
+	if slices.Contains(activities, d.mood) {
+		drawActivity(cv, d.mood, math.Min(el, activityLen))
+		return true
+	}
 	switch d.mood {
 	case "happy":
 		bounce := 3 * math.Abs(math.Sin(el*7)) * math.Max(0, 1-el/3) // hops, then settles
@@ -112,9 +117,6 @@ func drawMood(cv *canvas, d dispData) bool {
 		n, rec, best := forest.trees, forest.record, forest.best
 		forest.Unlock()
 		drawForest(cv, n, rec, best, el)
-		return true
-	case "dishes", "laundry", "football", "watering", "pancakes", "skateboard", "painting", "juggling":
-		drawActivity(cv, d.mood, math.Min(el, activityLen))
 		return true
 	case "shiver", "scared", "sweat", "party", "bored", "love":
 		return drawPersona(cv, d.mood, t)
@@ -513,30 +515,69 @@ func heart(cv *canvas, x, y int) {
 
 // drawTurntable: a record spinning on the platter (grooves glint as it turns, the label's
 // mark goes round at 33⅓ rpm), the tonearm resting on it and notes drifting up.
-func drawTurntable(cv *canvas, t float64) {
-	cx, cy, r := 46, 32, 28
-	rot := t * 2 * math.Pi * 33.333 / 60
-	cv.fill(cx-r-2, cy-r-2, 2*r+5, 2*r+5, false)
+// turntablePx: per pixel of the record, which part it is and its angle (0..255), computed
+// once: the board has no FPU, and sqrt/atan2 per pixel per frame cost a lot.
+type ttPixel struct {
+	dx, dy int8
+	part   uint8 // 0 edge, 1 spindle, 2 label (3 = label ring where the mark shows), 4 groove, 5 gap
+	angle  uint8
+}
+
+var turntablePx = func() []ttPixel {
+	const r = 28
+	out := []ttPixel{}
 	for y := -r; y <= r; y++ {
 		for x := -r; x <= r; x++ {
 			d := math.Sqrt(float64(x*x + y*y))
-			if d > float64(r) {
+			if d > r {
 				continue
 			}
-			a := math.Atan2(float64(y), float64(x)) - rot
+			p := ttPixel{dx: int8(x), dy: int8(y)}
+			p.angle = uint8(int(math.Round((math.Atan2(float64(y), float64(x))+math.Pi)/(2*math.Pi)*256)) & 255)
 			switch {
-			case d > float64(r)-1.2: // the record's edge
-				cv.set(cx+x, cy+y, true)
-			case d < 2: // spindle
-				cv.set(cx+x, cy+y, false)
-			case d < 9: // the label, with a mark that goes round
-				mark := math.Abs(math.Mod(a+3*math.Pi, 2*math.Pi)-math.Pi) < 0.35 && d > 4
-				cv.set(cx+x, cy+y, !mark)
-			default: // grooves: rings, with a glint sweeping round as it spins
-				groove := int(d)%3 == 0
-				glint := math.Abs(math.Mod(a+3*math.Pi, 2*math.Pi)-math.Pi) < 0.25
-				cv.set(cx+x, cy+y, groove && !glint)
+			case d > r-1.2:
+				p.part = 0
+			case d < 2:
+				p.part = 1
+			case d < 9:
+				p.part = 2
+				if d > 4 {
+					p.part = 3
+				}
+			case int(d)%3 == 0:
+				p.part = 4
+			default:
+				p.part = 5
 			}
+			out = append(out, p)
+		}
+	}
+	return out
+}()
+
+// drawTurntable: a record spinning on the platter (grooves glint as it turns, the label's
+// mark goes round at 33⅓ rpm), the tonearm resting on it and notes drifting up.
+func drawTurntable(cv *canvas, t float64) {
+	cx, cy, r := 46, 32, 28
+	rot := uint8(int(math.Mod(t*33.333/60, 1) * 256)) // turn as 0..255
+	cv.fill(cx-r-2, cy-r-2, 2*r+5, 2*r+5, false)
+	near := func(a uint8, width uint8) bool { // within ±width of the turning mark
+		d := a - rot
+		return d < width || d > 255-width
+	}
+	for _, p := range turntablePx {
+		x, y := cx+int(p.dx), cy+int(p.dy)
+		switch p.part {
+		case 0:
+			cv.set(x, y, true)
+		case 1:
+			cv.set(x, y, false)
+		case 2:
+			cv.set(x, y, true)
+		case 3:
+			cv.set(x, y, !near(p.angle, 14)) // the label's mark
+		case 4:
+			cv.set(x, y, !near(p.angle, 10)) // a groove, except where the glint is
 		}
 	}
 	// tonearm: pivot top right, arm down to the needle on the outer grooves

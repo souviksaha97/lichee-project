@@ -50,7 +50,8 @@ self-signed certificate warning once).
   repeat, volume.
 - **Scenes** (one at a time; bulbs restored afterwards): Fireplace (cosy/lively, burn-down),
   Wake-up light (sunrise ending at the alarm, scheduled days), Sleep mode (very low warm light; off after 15/30/60 min,
-  or until 07:00 / you stop it),
+  or until 07:00 / you stop it; started while the fireplace burns, the fire settles into embers
+  and burns out over the timer instead),
   Pomodoro (after dark: biorhythm white while working, green on breaks — change the lights
   yourself and it leaves them to you for the session; red flash at every phase
   change, day or night), Screen sync (bulbs follow the laptop screen, left/right halves).

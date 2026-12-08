@@ -86,6 +86,10 @@ func sleepModeOn() bool {
 }
 
 func startSleepMode(pool *bulbPool, c Config, minutes int) {
+	if name, _, _ := effects.active(); name == "fireplace" {
+		startSleepByFire(pool, c, minutes)
+		return
+	}
 	dur := time.Duration(minutes) * time.Minute
 	if minutes > 0 {
 		activity.logf("Sleep mode: dim warm light, off in %d min", minutes)
@@ -161,6 +165,32 @@ func startSleepMode(pool *bulbPool, c Config, minutes int) {
 		quietUntil.t = time.Now().Add(8 * time.Hour)
 		quietUntil.Unlock()
 		activity.logf("Sleep mode: lights off, good night")
+		return false // stay off
+	})
+}
+
+// startSleepByFire: sleep mode while the fireplace burns. The fire settles into low embers
+// and burns down over the sleep timer (45 min without one), then the lights go off for the
+// night — the fire tells you it's bedtime instead of being replaced by plain dim light.
+func startSleepByFire(pool *bulbPool, c Config, minutes int) {
+	dur := time.Duration(minutes) * time.Minute
+	if minutes <= 0 {
+		dur = 45 * time.Minute
+	}
+	activity.logf("Sleep mode by the fire: embers, out in %d min", int(dur.Minutes()))
+	gameBedtime()
+	effects.start(pool, c, "sleep", "Sleep mode · by the fire", dur, func(ctx context.Context) bool {
+		if !runFireplace(ctx, pool, c, dur, fireStyles["embers"]) {
+			return false // stopped by hand
+		}
+		for _, b := range c.Bulbs {
+			pool.call(b, "set_device_info", map[string]any{"device_on": false})
+		}
+		plugsOff(pool, c, "sleep")
+		quietUntil.Lock()
+		quietUntil.t = time.Now().Add(8 * time.Hour)
+		quietUntil.Unlock()
+		activity.logf("The fire is out: good night")
 		return false // stay off
 	})
 }

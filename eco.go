@@ -75,9 +75,7 @@ func runEco(c Config, pool *bulbPool) {
 		if time.Now().Year() < 2024 {
 			continue
 		}
-		presence.mu.Lock()
-		home := presence.present
-		presence.mu.Unlock()
+		home := isHome()
 		now := home && asleepNow(c, pool)
 		ecoState.Lock()
 		was := ecoState.asleep
@@ -85,7 +83,11 @@ func runEco(c Config, pool *bulbPool) {
 		ecoState.Unlock()
 		if now && !was {
 			activity.logf("Good night: power saving on")
-			plugsOff(pool, c, "sleep")
+			// sleep mode switches its plugs off itself (at the end, so the last record
+			// finishes); and a record playing in the dark isn't bedtime yet
+			if !sleepModeOn() && !vinylOn() {
+				plugsOff(pool, c, "sleep")
+			}
 		} else if !now && was {
 			activity.logf("Awake: power saving off")
 		}
@@ -98,19 +100,17 @@ func runEco(c Config, pool *bulbPool) {
 // high: lights animating (album colours, disco, fireplace, screen sync, sunrise) — full speed.
 
 func powerMode() (mode, why string) {
-	if !settings.get().PowerModes {
+	if !settingsPeek(func(s *Settings) bool { return s.PowerModes }) {
 		return "high", "power modes off"
 	}
-	presence.mu.Lock()
-	home := presence.present
-	presence.mu.Unlock()
+	home := isHome()
 	if !home {
 		return "low", "you're away"
 	}
 	if ecoAsleep() {
 		return "low", "you're asleep"
 	}
-	if name, _, _ := effects.active(); name != "" && name != "sleep" && name != "pomodoro" && name != "vinyl" {
+	if name, _, _ := effects.active(); effectKinds[name].fast {
 		return "high", effectTitle(name)
 	}
 	album.mu.Lock()

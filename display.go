@@ -317,7 +317,8 @@ func displayData(c Config, pool *bulbPool) dispData {
 		d.temp, d.code, d.wxOK = h.Temp, h.Code, true
 	}
 	pomo.mu.Lock()
-	d.pomo = dispPomo{pomo.running, pomo.phase, pomo.round, pomo.rounds, pomo.endsAt, 0, pomo.trees}
+	d.pomo = dispPomo{running: pomo.running, phase: pomo.phase, round: pomo.round, rounds: pomo.rounds,
+		endsAt: pomo.endsAt, trees: pomo.trees}
 	switch pomo.phase {
 	case "work":
 		d.pomo.total = pomo.work
@@ -392,7 +393,7 @@ func renderScreen(cv *canvas, s dispScreen, d dispData) {
 	case "tree":
 		frac := 0.0
 		if d.pomo.total > 0 {
-			frac = math.Max(0, math.Min(1, 1-time.Until(d.pomo.endsAt).Seconds()/d.pomo.total.Seconds()))
+			frac = clampF(1-time.Until(d.pomo.endsAt).Seconds()/d.pomo.total.Seconds(), 0, 1)
 		}
 		drawGrowingTree(cv, frac, d.pomo.trees, float64(d.now.UnixMilli())/1000)
 	case "break":
@@ -506,7 +507,7 @@ func runDisplay(c Config, pool *bulbPool) {
 			activity.logf("Display connected")
 			logged = false
 		}
-		s := settings.get().Display
+		s := settingsPeek(func(s *Settings) DisplaySettings { return s.Display })
 		presence.mu.Lock()
 		home := presence.present
 		presence.mu.Unlock()

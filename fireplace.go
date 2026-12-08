@@ -33,6 +33,7 @@ type fireStyle struct {
 var fireStyles = map[string]fireStyle{
 	"cosy":   {"cosy", 12, 70, 0.10, 0.05, 260 * time.Millisecond},
 	"lively": {"lively", 15, 95, 0.20, 0.15, 200 * time.Millisecond},
+	"embers": {"embers", 3, 22, 0.06, 0.02, 320 * time.Millisecond}, // falling asleep by the fire
 }
 
 // fire holds the shared state every bulb reads from.

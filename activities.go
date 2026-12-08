@@ -17,8 +17,7 @@ const activityLen = 6.0 // seconds
 // lookX shifts the eyes a little. Legs below.
 func miniLumi(cv *canvas, x, y int, expr string, lookX int) {
 	cv.rrect(x, y, 22, 18, 6, true)
-	for i, ex := range []int{x + 5 + lookX, x + 13 + lookX} {
-		_ = i
+	for _, ex := range []int{x + 5 + lookX, x + 13 + lookX} {
 		switch expr {
 		case "happy":
 			for k := 0; k < 4; k++ { // ^
@@ -48,10 +47,11 @@ func line(cv *canvas, x0, y0, x1, y1 int) {
 
 func circle(cv *canvas, cx, cy int, r float64, fill bool) {
 	ri := int(math.Ceil(r))
+	r2, in2 := r*r, (r-1.2)*(r-1.2) // squared radii: no sqrt per pixel (the board has no FPU)
 	for y := -ri; y <= ri; y++ {
 		for x := -ri; x <= ri; x++ {
-			d := math.Sqrt(float64(x*x + y*y))
-			if d <= r && (fill || d > r-1.2) {
+			d2 := float64(x*x + y*y)
+			if d2 <= r2 && (fill || r <= 1.2 || d2 > in2) {
 				cv.set(cx+x, cy+y, true)
 			}
 		}

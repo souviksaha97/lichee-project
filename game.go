@@ -28,6 +28,7 @@ type gameDay struct {
 	Trees   int    `json:"trees"`
 	Bed     string `json:"bed,omitempty"` // HH:MM sleep mode started (for the night starting this day)
 	Points  int    `json:"points"`
+	Record  bool   `json:"record,omitempty"` // "new best day" already announced
 }
 
 type gameState struct {
@@ -43,6 +44,10 @@ type gameState struct {
 var game = struct {
 	sync.Mutex
 	s gameState
+	// streaks change only on game events or a new day: cached for /api/state polls
+	ver, cachedVer int
+	cachedDay      string
+	cachedStreaks  map[string]int
 }{s: gameState{Days: map[string]*gameDay{}}}
 
 func loadGame() {
@@ -70,6 +75,7 @@ func saveGame() {
 			}
 		}
 	}
+	game.ver++
 	b, _ := json.Marshal(game.s)
 	if os.WriteFile(gamePath+".new", b, 0644) == nil {
 		os.Rename(gamePath+".new", gamePath)
@@ -78,8 +84,9 @@ func saveGame() {
 
 func dayKey(t time.Time) string { return t.Format("2006-01-02") }
 
-func today() *gameDay {
-	k := dayKey(localNow())
+// dayAt returns (creating) the record for t's date; game locked.
+func dayAt(t time.Time) *gameDay {
+	k := dayKey(t)
 	d := game.s.Days[k]
 	if d == nil {
 		d = &gameDay{}
@@ -88,11 +95,14 @@ func today() *gameDay {
 	return d
 }
 
+func today() *gameDay { return dayAt(localNow()) }
+
 func addPoints(d *gameDay, n int) {
 	d.Points += n
 	game.s.Points += n
 	if d.Points > game.s.BestDay {
-		if game.s.BestDay > 0 && d.Points-n <= game.s.BestDay {
+		if game.s.BestDay > 0 && !d.Record { // announce a new best day once
+			d.Record = true
 			go activity.logf("⭐ New record: %d points in a day", d.Points)
 		}
 		game.s.BestDay = d.Points
@@ -166,18 +176,16 @@ func gameBestSession() int {
 // gameBedtime: sleep mode started. The night belongs to the evening's date.
 func gameBedtime() {
 	now := localNow()
+	if h := now.Hour(); h >= 6 && h < 18 {
+		return // a nap, not bedtime
+	}
 	night := now
 	if now.Hour() < 6 {
 		night = now.AddDate(0, 0, -1)
 	}
 	game.Lock()
 	defer game.Unlock()
-	k := dayKey(night)
-	d := game.s.Days[k]
-	if d == nil {
-		d = &gameDay{}
-		game.s.Days[k] = d
-	}
+	d := dayAt(night)
 	if d.Bed != "" {
 		return // the first one each night counts
 	}
@@ -198,11 +206,11 @@ func goodBedtime(hhmm string) bool {
 	return mins >= 21*60 || mins <= 30 // 21:00 … 00:30
 }
 
-// streak counts consecutive days back from today (today only counts once it's done, so an
-// unfinished today doesn't break it).
-func streak(ok func(d *gameDay, day time.Time) (done, skip bool)) int {
+// streak counts consecutive days back from start (start only counts once it's done, so an
+// unfinished day doesn't break it).
+func streak(start time.Time, ok func(d *gameDay, day time.Time) (done, skip bool)) int {
 	n := 0
-	day := localNow()
+	day := start
 	for i := 0; i < 400; i++ {
 		d := game.s.Days[dayKey(day)]
 		if d == nil {
@@ -225,26 +233,25 @@ func gameInfo() map[string]any {
 	game.Lock()
 	defer game.Unlock()
 	t := today()
-	water := streak(func(d *gameDay, _ time.Time) (bool, bool) { return d.Glasses >= waterGoal, false })
-	focus := streak(func(d *gameDay, day time.Time) (bool, bool) {
+	now := localNow()
+	if game.cachedStreaks != nil && game.cachedVer == game.ver && game.cachedDay == dayKey(now) {
+		return gameInfoMap(t, game.cachedStreaks)
+	}
+	water := streak(now, func(d *gameDay, _ time.Time) (bool, bool) { return d.Glasses >= waterGoal, false })
+	focus := streak(now, func(d *gameDay, day time.Time) (bool, bool) {
 		wd := day.Weekday()
 		return d.Trees >= 1, wd == time.Saturday || wd == time.Sunday
 	})
-	// bedtime: last night's counts for "today"
-	bed := 0
-	{
-		day := localNow().AddDate(0, 0, -1)
-		for i := 0; i < 400; i++ {
-			d := game.s.Days[dayKey(day)]
-			if d == nil || !goodBedtime(d.Bed) {
-				break
-			}
-			bed++
-			day = day.AddDate(0, 0, -1)
-		}
-	}
+	// bedtime: from last night back
+	bed := streak(now.AddDate(0, 0, -1), func(d *gameDay, _ time.Time) (bool, bool) { return goodBedtime(d.Bed), false })
 	cur := map[string]int{"water": water, "focus": focus, "bed": bed}
 	noteStreaks(cur)
+	game.cachedStreaks, game.cachedVer, game.cachedDay = cur, game.ver, dayKey(now)
+	return gameInfoMap(t, cur)
+}
+
+// gameInfoMap: the /api/state view (game locked).
+func gameInfoMap(t *gameDay, cur map[string]int) map[string]any {
 	lastNight := ""
 	if d := game.s.Days[dayKey(localNow().AddDate(0, 0, -1))]; d != nil {
 		lastNight = d.Bed
